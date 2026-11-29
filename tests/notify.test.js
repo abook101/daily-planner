@@ -218,6 +218,33 @@
     eq(r.today.items, []);
   });
 
+  const withRems = (list) => Object.assign(P.defaultData(), { reminders: list });
+
+  test("a weekly reminder rings on its weekday each week, 4 weeks ahead, and nowhere else", () => {
+    // NOW is Fri 27 Nov 2026 12:00; weekly 0 = Sunday
+    const r = build(withRems([rem("w", "See Sam", "2026-11-01", { time: "18:00", weekly: 0, doneDates: [] })]), { config: cfg({ digest: false, study: false }) });
+    eq(ids(r), ["rem:w:2026-11-29", "rem:w:2026-12-06", "rem:w:2026-12-13", "rem:w:2026-12-20"]);
+    eq(r.events[0].notifyAt, at("2026-11-29", "17:50"));
+  });
+
+  test("a weekly reminder: done this week, stopped (end date) or all-day with nags", () => {
+    const c = cfg({ digest: false, study: false });
+    const done = build(withRems([rem("w", "See Sam", "2026-11-01", { time: "18:00", weekly: 0, doneDates: ["2026-11-29"] })]), { config: c });
+    ok(!ids(done).includes("rem:w:2026-11-29") && ids(done).includes("rem:w:2026-12-06"), "only this week is silenced");
+    const stopped = build(withRems([rem("w", "See Sam", "2026-11-01", { time: "18:00", weekly: 0, endDate: "2026-11-22", doneDates: [] })]), { config: c });
+    eq(ids(stopped), []);
+    // Saturday all-day weekly reminder: tomorrow (Sat 28) rings at 08:00 and nags from 09:00
+    const allDay = build(withRems([rem("s", "Laundry money", "2026-11-01", { weekly: 6, doneDates: [] })]), { config: c });
+    ok(ids(allDay).includes("rem:s:2026-11-28") && ids(allDay).includes("nag:s:2026-11-28:1"), ids(allDay).join(","));
+    ok(!ids(allDay).some((x) => x.includes("2026-11-27")), "not on other weekdays");
+  });
+
+  test("a weekly reminder with carry over that wasn't done last week comes back today", () => {
+    const r = build(withRems([rem("w", "See Sam", "2026-11-01", { weekly: 0, carryOver: true, hourly: false, doneDates: [] })]), { config: cfg({ digest: false, study: false }) });
+    ok(ids(r).includes("rem:w:2026-11-28"), ids(r).join(","));
+    ok(r.events.find((e) => e.id === "rem:w:2026-11-28").body.includes("2026-11-22"), "says which week");
+  });
+
   test("the widget's Today list has open all-day reminders only (timed ones have their own countdown)", () => {
     const d = P.defaultData();
     d.reminders.push(allDay(), rem("t", "Timed", "2026-11-27", { time: "20:00" }), rem("f", "Future", "2026-11-29"));

@@ -11,7 +11,8 @@
 // What counts as important (all can be switched off in Settings):
 //   reminder  your Reminders: at their time (10 min before by default), or at
 //             the morning time if a reminder has no time. Reminders marked Done
-//             for a day are left out of that day.
+//             for a day are left out of that day. Weekly reminders ring on their
+//             weekday every week (the app uploads the next 4 weeks of them).
 //   nag       all-day reminders (no time) notify again every hour after the morning
 //             time, until the hourly end time (22:00), until you mark them Done.
 //             Reminders with "carry over" come back the next day until Done.
@@ -36,6 +37,7 @@
   };
   const SW_CACHE = "planner-push-config";   // the service worker reads the address + key from here
   const WINDOW_DAYS = 7;
+  const WEEKLY_DAYS = 28;                    // weekly reminders: 4 weeks ahead, so they keep ringing if the app isn't opened for a while
   const LATE_MS = 15 * 60000;               // events up to 15 min overdue are still kept (the Worker sends them late)
   const EXAM_HOUR = "09:00";
   const RESEND_MS = 6 * 3600000;            // upload again after 6 h even if nothing changed
@@ -134,10 +136,13 @@
     };
     if (config.kinds.reminder) {
       for (const r of data.reminders || []) {
-        const last = r.endDate || r.startDate;
+        // weekly reminders: only their weekday, every week, until their end date (if any)
+        const weekly = Number.isInteger(r.weekly);
+        const until = weekly ? addDays(today, WEEKLY_DAYS - 1) : lastDay;
+        const last = weekly ? (r.endDate || until) : (r.endDate || r.startDate);
         const done = r.doneDates || [];
-        for (let d = r.startDate < today ? today : r.startDate; d <= last && d <= lastDay; d = addDays(d, 1)) {
-          if (done.includes(d)) continue;
+        for (let d = r.startDate < today ? today : r.startDate; d <= last && d <= until; d = addDays(d, 1)) {
+          if (!P.reminderOccursOn(r, d) || done.includes(d)) continue;
           const at = localAt(d, r.time || config.morning);
           const notifyAt = r.time ? at - config.lead * 60000 : at;
           if (keep(Math.max(at, notifyAt))) {
@@ -150,7 +155,7 @@
           for (const d of [today, tomorrow]) {
             if (P.reminderState(r, d) !== "carried") continue;
             const at = localAt(d, config.morning);
-            if (keep(at)) events.push({ id: "rem:" + r.id + ":" + d, kind: "reminder", title: r.name, body: "Carried over from " + last + ". " + (r.description || ""), at, notifyAt: at, notify: true });
+            if (keep(at)) events.push({ id: "rem:" + r.id + ":" + d, kind: "reminder", title: r.name, body: "Carried over from " + P.reminderCarriedFrom(r, d) + ". " + (r.description || ""), at, notifyAt: at, notify: true });
             nags(r, d, r.name);
           }
         }
