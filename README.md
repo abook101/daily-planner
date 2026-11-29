@@ -170,8 +170,11 @@ Tap the bell (top right on Today). The address becomes `#reminders`; *‹ Today*
 - *Edit* opens the reminder's form in place; *Delete* removes it (with *Undo*).
 - On Today, a **Reminders** card shows everything for today (multi-day ones every day
   until they end). It's hidden when there's nothing.
-- Reminders are only shown in the app. They don't send phone notifications (that would
-  need a server).
+- **Repeat**: *Every Monday* … *Every Sunday* makes a weekly reminder (e.g. "See Sam",
+  every Sunday 18:00). The end date then means "repeat until" (empty = forever). Weekly
+  ones are listed under **Every week** with their next date, and have a **Stop** button
+  (earlier weeks stay under Past; nothing more from today on). *Done* counts for that week.
+- Phone notifications: see "Phone notifications and widget" below.
 
 Reminders are saved in the data as `reminders` (schemaVersion 2), so they're in every
 backup. Data and backups from version 1 are upgraded automatically with an empty list
@@ -199,8 +202,8 @@ All of these need nothing installed except Python (and Node, optional):
 
 | What | How | Count |
 |---|---|---|
-| App (in the browser) | `python -m http.server 8000`, open http://localhost:8000/tests/ | 126 |
-| App (Node) | `node tests/data.test.js` (and `plan`, `today`, `settings`, `sync`, `reminders`) | 126 |
+| App (in the browser) | `python -m http.server 8000`, open http://localhost:8000/tests/ | 178 |
+| App (Node) | `node tests/data.test.js` (and `plan`, `today`, `settings`, `sync`, `reminders`, `notify`) | 178 |
 | Laptop sync | `python sync/test_whoop_sync.py` | 21 |
 | Website has no private files | `python tools/test_build_site.py` | 4 |
 
@@ -290,3 +293,11 @@ Each reminder has a **Done** button (Today card and Reminders screen); done is s
 (`doneDates`, schemaVersion 3, older data and backups upgrade automatically). Optional per reminder:
 **Carry over** (comes back every day until Done) and **hourly notifications** for all-day ones (default on).
 Rules: `PlannerData.reminderState` in `js/store.js`; notifications: `js/notify.js` (see `push/README.md`).
+
+### Weekly reminders (version 14)
+
+*Repeat: Every <weekday>* on a reminder (`weekly`: 0 = Sunday … 6 = Saturday, or null;
+schemaVersion 4, older data and backups upgrade automatically). Due on that weekday every week
+from the start date until the end date. *Stop* (`stopReminder`) sets the end date to the last week
+before today. Carry over works per week. Notifications need no Worker change: the app uploads the
+next 4 weeks of each weekly reminder, so they keep ringing even if the app isn't opened for a while.

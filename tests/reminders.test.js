@@ -161,7 +161,7 @@
   });
 
   // ----- done, carry over, hourly (schema 3) -----
-  const base = (extra) => Object.assign({ id: "r", name: "X", startDate: "2026-11-27", endDate: null, time: null, description: "", location: "", doneDates: [], carryOver: false, hourly: true }, extra || {});
+  const base = (extra) => Object.assign({ id: "r", name: "X", startDate: "2026-11-27", endDate: null, time: null, description: "", location: "", doneDates: [], carryOver: false, hourly: true, weekly: null }, extra || {});
 
   test("new reminders start not done, no carry-over, hourly on", () => {
     const st = newStore(); st.load();
@@ -178,7 +178,7 @@
     const st = fakeStorage({ "planner.data": JSON.stringify(old) });
     const s = newStore(st); s.load();
     const r = s.get().reminders[0];
-    eq([s.get().schemaVersion, r.doneDates, r.carryOver, r.hourly], [3, [], false, true]);
+    eq([s.get().schemaVersion, r.doneDates, r.carryOver, r.hourly, r.weekly], [P.SCHEMA_VERSION, [], false, true, null]);
     ok(st.keys().includes("planner.backup.v2"), "backed up before upgrading");
   });
 
@@ -227,6 +227,108 @@
     ok(!res.ok);
     const text = res.errors.join(" ");
     ok(text.includes("doneDates") && text.includes("carryOver") && text.includes("hourly"), text);
+  });
+
+  // ----- weekly reminders (Sun 29 Nov 2026 is a Sunday; weekly 0 = Sunday) -----
+  const weekly = (extra) => base(Object.assign({ id: "w", name: "See Sam", startDate: "2026-11-29", time: "18:00", weekly: 0 }, extra || {}));
+
+  test("weekly: due on that weekday every week from the start date, until the end date", () => {
+    const r = weekly({ startDate: "2026-11-25", endDate: "2026-12-13" });
+    const days = ["2026-11-22", "2026-11-29", "2026-11-30", "2026-12-06", "2026-12-13", "2026-12-20"];
+    eq(days.map((d) => P.reminderOccursOn(r, d)), [false, true, false, true, true, false]);
+    eq(days.map((d) => P.reminderState(r, d)), [null, "open", null, "open", "open", null]);
+  });
+
+  test("weekly: next and previous day it's due", () => {
+    const r = weekly();
+    eq(P.nextOccurrence(r, "2026-11-27"), "2026-11-29");
+    eq(P.nextOccurrence(r, "2026-11-29"), "2026-11-29", "today counts");
+    eq(P.nextOccurrence(r, "2026-11-30"), "2026-12-06");
+    eq(P.prevOccurrence(r, "2026-11-29"), null, "nothing before the start");
+    eq(P.prevOccurrence(r, "2026-12-02"), "2026-11-29");
+    eq(P.nextOccurrence(weekly({ endDate: "2026-12-05" }), "2026-11-30"), null, "ended");
+  });
+
+  test("weekly: done counts for that week only", () => {
+    const r = weekly({ doneDates: ["2026-11-29"] });
+    eq(P.reminderState(r, "2026-11-29"), "done");
+    eq(P.reminderState(r, "2026-12-06"), "open");
+  });
+
+  test("weekly with carry over: an unfinished week comes back until done or the next week", () => {
+    const r = weekly({ carryOver: true });
+    eq(["2026-11-30", "2026-12-03", "2026-12-06"].map((d) => P.reminderState(r, d)), ["carried", "carried", "open"]);
+    eq(P.reminderCarriedFrom(r, "2026-12-03"), "2026-11-29");
+    eq(P.reminderState(weekly({ carryOver: true, doneDates: ["2026-12-01"] }), "2026-12-02"), null, "done while carried");
+    eq(P.reminderState(weekly({ carryOver: true }), "2026-12-07"), "carried", "next week's unfinished one is carried");
+    eq(P.reminderCarriedFrom(weekly({ carryOver: true }), "2026-12-07"), "2026-12-06");
+  });
+
+  test("weekly: add with a weekday; the form's text '0' works; end date same as start is kept", () => {
+    const st = newStore(); st.load();
+    const r = st.addReminder({ name: "See Sam", startDate: "2026-11-29", weekly: "0", time: "18:00" });
+    eq([r.weekly, r.endDate], [0, null]);
+    const r2 = st.addReminder({ name: "Once", startDate: "2026-11-29", endDate: "2026-11-29", weekly: 0 });
+    eq(r2.endDate, "2026-11-29", "weekly: 'until' the same day is not the same as no end");
+    eq(st.addReminder({ name: "Plain", startDate: "2026-11-29", weekly: "" }).weekly, null);
+  });
+
+  test("weekly: a bad weekday or no such weekday before the end date is refused", () => {
+    const st = newStore(); st.load();
+    throws(() => st.addReminder({ name: "X", startDate: "2026-11-29", weekly: 7 }), "day of the week");
+    throws(() => st.addReminder({ name: "X", startDate: "2026-11-30", endDate: "2026-12-05", weekly: 0 }), "no Sunday");
+    eq(st.get().reminders.length, 0);
+  });
+
+  test("weekly: groups put it under weekly (next one first), and in past once it has ended", () => {
+    const list = [weekly({ id: "sun" }), weekly({ id: "wed", weekly: 3 }), weekly({ id: "ended", startDate: "2026-11-01", endDate: "2026-11-22" }), base({ id: "once", startDate: "2026-12-01" })];
+    const g = P.reminderGroups(list, "2026-11-30");
+    eq(g.weekly.map((r) => r.id), ["wed", "sun"]);
+    eq(g.upcoming.map((r) => r.id), ["once"], "weekly ones aren't in upcoming");
+    eq(g.past.map((r) => r.id), ["ended"]);
+    const g2 = P.reminderGroups(list, "2026-11-29");
+    eq(g2.today.map((r) => r.id), ["sun"], "today's week is in today");
+    eq(g2.weekly.map((r) => r.id), ["wed"], "and only there, so it shows once");
+  });
+
+  test("weekly: Stop keeps earlier weeks, ends it before today, and stops carry over", () => {
+    const st = newStore(); st.load();
+    const r = st.addReminder({ name: "See Sam", startDate: "2026-11-29", weekly: 0, carryOver: true });
+    eq(st.stopReminder(r.id, "2026-12-09"), { removed: false });
+    const after = st.get().reminders[0];
+    eq([after.endDate, after.carryOver], ["2026-12-06", false]);
+    eq(P.reminderState(after, "2026-12-13"), null);
+    eq(P.reminderState(after, "2026-12-09"), null);
+  });
+
+  test("weekly: Stop before it ever happened removes it; one-off reminders can't be stopped", () => {
+    const st = newStore(); st.load();
+    const r = st.addReminder({ name: "See Sam", startDate: "2026-11-29", weekly: 0 });
+    eq(st.stopReminder(r.id, "2026-11-29"), { removed: true });
+    eq(st.get().reminders.length, 0);
+    const o = st.addReminder({ name: "Once", startDate: "2026-11-29" });
+    throws(() => st.stopReminder(o.id, "2026-11-30"), "Delete");
+  });
+
+  test("version 3 data is upgraded: every reminder gets weekly = none", () => {
+    const old = P.defaultData();
+    old.schemaVersion = 3;
+    old.reminders = [base()];
+    delete old.reminders[0].weekly;
+    const st = fakeStorage({ "planner.data": JSON.stringify(old) });
+    const s = newStore(st); s.load();
+    eq([s.get().schemaVersion, s.get().reminders[0].weekly], [4, null]);
+    ok(st.keys().includes("planner.backup.v3"), "backed up before upgrading");
+  });
+
+  test("weekly reminders survive a backup and restore", () => {
+    const a = newStore(); a.load();
+    a.addReminder({ name: "See Sam", startDate: "2026-11-29", weekly: 0, time: "18:00" });
+    const b = newStore(); b.load();
+    const res = b.checkImport(a.exportJSON());
+    ok(res.ok, (res.errors || []).join("; "));
+    b.applyImport(res);
+    eq(b.get().reminders[0].weekly, 0);
   });
 
   async function run(log) {

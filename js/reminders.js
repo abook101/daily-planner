@@ -1,7 +1,8 @@
 // Daily Planner: the Reminders screen (bell on Today) and the Reminders card on Today.
 //
 // Reminders are for anything the rest of the app doesn't cover. Name and start
-// date are required; end date, time, location and description are optional.
+// date are required; end date, time, location, description and "repeat every
+// <weekday>" are optional. Weekly ones have a Stop button.
 // The rules (what's valid, how they're sorted) are in js/store.js and tested
 // in tests/reminders.test.js. Reminders are part of the saved data, so they
 // are in every Export backup.
@@ -20,11 +21,21 @@ function remDate(s) {
 const remDay = (s) => remDate(s).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 const daysBetween = (from, to) => Math.round((remDate(to) - remDate(from)) / 86400000);
 
-function remWhen(r) {
+const isWeeklyRem = (r) => Number.isInteger(r.weekly);
+const remEvery = (r) => "every " + PlannerData.WEEKDAYS[r.weekly];
+
+function remWhen(r, day) {
+  if (isWeeklyRem(r)) {
+    const next = PlannerData.nextOccurrence(r, day || r.startDate);
+    return remEvery(r) + (next && next !== day ? ", next " + remDay(next) : "") + (r.endDate ? " (until " + remDay(r.endDate) + ")" : "");
+  }
   return r.endDate ? remDay(r.startDate) + " – " + remDay(r.endDate) : remDay(r.startDate);
 }
 function remSoon(r, day) {
-  const n = daysBetween(day, r.startDate);
+  const next = isWeeklyRem(r) ? PlannerData.nextOccurrence(r, day) : r.startDate;
+  if (!next) return null;
+  const n = daysBetween(day, next);
+  if (n === 0 && isWeeklyRem(r)) return "today";
   if (n === 1) return "tomorrow";
   if (n > 1 && n <= 13) return "in " + n + " days";
   return null;
@@ -34,9 +45,11 @@ function remMeta(parts) {
   return h("p", { class: "muted small tight rem-meta" }, parts.filter(Boolean).join(" · "));
 }
 
-const remLast = (r) => r.endDate || r.startDate;
-// "carried over from Wed 25 Nov" for a reminder that comes back after its last day.
-const remCarriedNote = (r, day) => (PlannerData.reminderState(r, day) === "carried" ? "carried over from " + remDay(remLast(r)) : null);
+// "carried over from Wed 25 Nov" for a reminder that comes back after its (last) day.
+const remCarriedNote = (r, day) => {
+  const from = PlannerData.reminderCarriedFrom(r, day);
+  return from ? "carried over from " + remDay(from) : null;
+};
 const remDoneBtn = (r, day) => PlannerData.reminderState(r, day) === "done"
   ? h("button", { type: "button", class: "link", "data-action": "rem-undone", "data-id": r.id, "aria-label": "Undo done for " + r.name }, "Undo")
   : h("button", { type: "button", class: "done-btn", "data-action": "rem-done", "data-id": r.id, "aria-label": "Mark " + r.name + " done" }, "Done");
@@ -56,7 +69,7 @@ function renderRemindersCard(data, day) {
       h("div", { class: "rem-row" },
         h("div", { class: "item-title" }, r.name),
         remDoneBtn(r, day)),
-      remMeta([remCarriedNote(r, day), r.time, r.location, r.endDate ? "until " + remDay(r.endDate) : null]),
+      remMeta([remCarriedNote(r, day), r.time, r.location, isWeeklyRem(r) ? remEvery(r) : (r.endDate ? "until " + remDay(r.endDate) : null)]),
       r.description ? h("p", { class: "small tight rem-desc" }, r.description) : null)));
 }
 
@@ -69,6 +82,19 @@ function remTextarea(id, value) {
   return el;
 }
 
+// "Repeat" picker: doesn't repeat, or every <weekday>. Remembers its saved choice
+// (defaultSelected) so unsaved changes can be told apart, like the other boxes.
+function remRepeatSelect(id, weekly) {
+  const saved = Number.isInteger(weekly) ? String(weekly) : "";
+  const opt = (value, text) => {
+    const o = h("option", { value }, text);
+    o.defaultSelected = o.selected = value === saved;
+    return o;
+  };
+  // Monday first, like the week on Today
+  return h("select", { id }, opt("", "Doesn't repeat"), [1, 2, 3, 4, 5, 6, 0].map((n) => opt(String(n), "Every " + PlannerData.WEEKDAYS[n])));
+}
+
 // The form for a new reminder (p = "new-rem") or for editing one (p = "rem-<id>").
 function reminderForm(p, r, buttons) {
   r = r || {};
@@ -76,10 +102,12 @@ function reminderForm(p, r, buttons) {
     sField("Name *", sInput(p + "__name", r.name, { maxlength: PlannerData.REMINDER_NAME_MAX, placeholder: "e.g. Call the landlord" })),
     h("div", { class: "field-row" },
       sField("Start date *", sDate(p + "__start", r.startDate), "grow"),
-      sField("End date", sDate(p + "__end", r.endDate), "grow")),
+      sField("End date / repeat until", sDate(p + "__end", r.endDate), "grow")),
     h("div", { class: "field-row" },
       sField("Time", sInput(p + "__time", r.time, { type: "time" })),
       sField("Location", sInput(p + "__loc", r.location, { maxlength: PlannerData.REMINDER_PLACE_MAX, placeholder: "optional" }), "grow")),
+    h("div", { class: "field-row" },
+      sField("Repeat", remRepeatSelect(p + "__repeat", r.weekly), "grow")),
     h("div", { class: "field-row" },
       sField("Description", remTextarea(p + "__desc", r.description), "grow")),
     h("label", { class: "check-label wrap" }, sCheck(p + "__carry", !!r.carryOver), h("span", {}, "Carry over to the next day if I haven't marked it done")),
@@ -102,9 +130,10 @@ function reminderItem(r, day) {
       h("div", { class: "item-title" }, r.name),
       h("div", { class: "rem-btns" },
         ["open", "carried", "done"].includes(PlannerData.reminderState(r, day)) ? remDoneBtn(r, day) : null,
+        isWeeklyRem(r) && PlannerData.nextOccurrence(r, day) ? h("button", { type: "button", class: "link danger-link", "data-action": "rem-stop", "data-id": r.id, "aria-label": "Stop repeating " + r.name }, "Stop") : null,
         h("button", { type: "button", class: "link", "data-action": "rem-edit", "data-id": r.id, "aria-label": "Edit " + r.name }, "Edit"),
         h("button", { type: "button", class: "link danger-link", "data-action": "rem-delete", "data-id": r.id, "aria-label": "Delete " + r.name }, "Delete"))),
-    remMeta([remWhen(r), remSoon(r, day), remCarriedNote(r, day), r.time, r.location, r.carryOver ? "repeats until done" : null]),
+    remMeta([remWhen(r, day), remSoon(r, day), remCarriedNote(r, day), r.time, r.location, r.carryOver ? "carries over until done" : null]),
     r.description ? h("p", { class: "small tight rem-desc" }, r.description) : null);
 }
 
@@ -116,9 +145,12 @@ function renderReminders() {
 
   // Keep what you typed but haven't saved (except the form just saved).
   const keep = {};
-  document.querySelectorAll("#reminders-main input, #reminders-main textarea").forEach((el) => {
+  const savedValue = (el) => el.tagName === "SELECT"
+    ? ([...el.options].find((o) => o.defaultSelected) || el.options[0]).value
+    : el.defaultValue;
+  document.querySelectorAll("#reminders-main input:not([type=checkbox]), #reminders-main textarea, #reminders-main select").forEach((el) => {
     if (ui.justSaved && el.id.startsWith(ui.justSaved + "__")) return;
-    if (el.value !== el.defaultValue) keep[el.id] = el.value;
+    if (el.value !== savedValue(el)) keep[el.id] = el.value;
   });
   ui.justSaved = null;
 
@@ -133,6 +165,7 @@ function renderReminders() {
         h("button", { type: "button", class: "wide", "data-action": "rem-add" }, "Add reminder"))),
     g.today.length ? section("Today", g.today, "") : null,
     g.done.length ? section("Done today", g.done, "") : null,
+    g.weekly.length ? section("Every week", g.weekly, "") : null,
     section("Upcoming", g.upcoming, "Nothing coming up."),
     g.past.length ? h("section", { class: "card" },
       details("rem-past", "Past (" + g.past.length + ")", g.past.map((r) => reminderItem(r, day)))) : null);
@@ -155,6 +188,7 @@ function reminderFields(p) {
     description: val(p + "__desc"),
     carryOver: checkedVal(p + "__carry"),
     hourly: checkedVal(p + "__hourly"),
+    weekly: val(p + "__repeat"),
   };
 }
 
@@ -173,6 +207,12 @@ const remindersActions = {
     const r = store.get().reminders.find((x) => x.id === el.dataset.id);
     if (!r) return render();
     saveSetting("rem-" + r.id, "Not done: " + r.name, () => store.setReminderDone(r.id, today(), false));
+  },
+  "rem-stop": (el) => {
+    const r = store.get().reminders.find((x) => x.id === el.dataset.id);
+    if (!r) return render();
+    if (!window.confirm("Stop repeating \"" + r.name + "\"? Earlier weeks stay under Past; no more reminders or notifications from today on. You can undo right after.")) return;
+    saveSetting("rem-" + r.id, "Stopped: " + r.name, () => store.stopReminder(r.id, today()));
   },
   "rem-edit": (el) => { ui.editReminder = el.dataset.id; render(); },
   "rem-cancel": () => { ui.editReminder = null; render(); },

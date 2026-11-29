@@ -26,7 +26,7 @@ Each can be switched off in Settings > Notifications & widget.
 
 | Kind | When |
 |---|---|
-| Reminder | At its time minus "Min before" (default 10). No time set (all-day): at the morning time. |
+| Reminder | At its time minus "Min before" (default 10). No time set (all-day): at the morning time. Weekly reminders: every week on their day. |
 | Hourly nag | All-day reminders only: every hour after the morning time until "Hourly until" (22:00), until you tap **Done** in the app or delete the reminder. Switch off per reminder (checkbox) or for all in Settings. |
 | Carry over | Reminders with "Carry over" on that you didn't mark Done come back the next day (with their notifications and nags) until Done or deleted. |
 | Morning plan | At the morning time (08:00): study subjects, chores, reminders, training |

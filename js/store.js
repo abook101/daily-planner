@@ -18,7 +18,7 @@
 "use strict";
 
 (function (root) {
-  const SCHEMA_VERSION = 3; // 2 = reminders added, 3 = reminders can be marked done / carried over / nagged hourly (27 Nov 2026)
+  const SCHEMA_VERSION = 4; // 2 = reminders added, 3 = reminders can be marked done / carried over / nagged hourly (27 Nov 2026), 4 = weekly reminders (29 Nov 2026)
   const KEY = "planner.data";
   const KEY_PREV = "planner.data.prev";
   const KEY_BEFORE_IMPORT = "planner.backup.before-import";
@@ -104,7 +104,7 @@
       metrics: {},   // { "2026-11-25": { recovery, hrv, rhr, source, sleepHours?, sleepPerf? } }
       checkoffs: {}, // { "2026-11-25": ["chore:dishes", "study:maths1:1"] }
       settings: clone(DEFAULT_SETTINGS),
-      reminders: [], // [{ id, name, startDate, endDate, time, description, location, doneDates, carryOver, hourly }]
+      reminders: [], // [{ id, name, startDate, endDate, time, description, location, doneDates, carryOver, hourly, weekly }]
     };
   }
 
@@ -206,7 +206,45 @@
     if (!Array.isArray(r.doneDates) || r.doneDates.some((x) => !isDateStr(x))) e.push(where + ": doneDates must be a list of dates");
     if (typeof r.carryOver !== "boolean") e.push(where + ": carryOver must be true/false");
     if (typeof r.hourly !== "boolean") e.push(where + ": hourly must be true/false");
+    if (r.weekly !== null && (!isInt(r.weekly) || r.weekly < 0 || r.weekly > 6)) e.push(where + ": weekly must be empty or a weekday 0–6 (0 = Sunday)");
     return e;
+  }
+
+  // ----- weekly reminders -----
+  // r.weekly is null (no repeat) or the weekday it repeats on: 0 = Sunday ... 6 = Saturday
+  // (like JavaScript's getDay). A weekly reminder happens on that weekday every week,
+  // from its start date on, until its end date ("repeat until") if it has one.
+  const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+  const isWeekly = (r) => isInt(r.weekly);
+  function weekdayOf(dateStr) {
+    const [y, m, d] = dateStr.split("-").map(Number);
+    return new Date(y, m - 1, d).getDay();
+  }
+  function shiftDays(dateStr, n) {
+    const [y, m, d] = dateStr.split("-").map(Number);
+    return toDateStr(new Date(y, m - 1, d + n));
+  }
+
+  // Is the reminder due on this day?
+  function reminderOccursOn(r, day) {
+    if (!isWeekly(r)) return r.startDate <= day && day <= (r.endDate || r.startDate);
+    return r.startDate <= day && (!r.endDate || day <= r.endDate) && weekdayOf(day) === r.weekly;
+  }
+  // First day on or after `day` the reminder is due, or null if never again.
+  function nextOccurrence(r, day) {
+    if (!isWeekly(r)) return r.startDate >= day ? r.startDate : (reminderOccursOn(r, day) ? day : null);
+    const from = r.startDate > day ? r.startDate : day;
+    const next = shiftDays(from, (r.weekly - weekdayOf(from) + 7) % 7);
+    return r.endDate && next > r.endDate ? null : next;
+  }
+  // Last day before `day` the reminder was due, or null.
+  function prevOccurrence(r, day) {
+    const last = r.endDate || r.startDate;
+    if (!isWeekly(r)) return last < day ? last : null;
+    let from = shiftDays(day, -1);
+    if (r.endDate && r.endDate < from) from = r.endDate;
+    const prev = shiftDays(from, -((weekdayOf(from) - r.weekly + 7) % 7));
+    return prev >= r.startDate ? prev : null;
   }
 
   // Where a reminder stands on a day:
@@ -215,12 +253,19 @@
   //             done on its last day or later: it comes back every day until done
   //   "done"    scheduled for that day and marked done that day
   //   null      not active that day (before it starts, or finished)
+  // Weekly reminders: each week's day counts on its own, and with carry over an
+  // unfinished week comes back every day until done (or until the next week's day).
   function reminderState(r, day) {
-    const last = r.endDate || r.startDate;
     const done = r.doneDates || [];
-    if (r.startDate <= day && day <= last) return done.includes(day) ? "done" : "open";
-    if (r.carryOver && day > last && !done.some((d) => d >= last)) return "carried";
-    return null;
+    if (reminderOccursOn(r, day)) return done.includes(day) ? "done" : "open";
+    return reminderCarriedFrom(r, day) ? "carried" : null;
+  }
+  // The day a carried-over reminder is carried over from (or null if it isn't carried on `day`).
+  function reminderCarriedFrom(r, day) {
+    if (!r.carryOver || reminderOccursOn(r, day)) return null;
+    const prev = prevOccurrence(r, day);
+    if (!prev || (r.doneDates || []).some((d) => d >= prev)) return null;
+    return prev;
   }
 
   // Splits reminders for a day into today (open or carried over), done (done today),
@@ -230,11 +275,19 @@
     const byDate = (a, b) => a.startDate.localeCompare(b.startDate) || (a.time || "").localeCompare(b.time || "") || a.name.localeCompare(b.name);
     const list = (reminders || []).slice().sort(byDate);
     const st = (r) => reminderState(r, day);
+    const once = list.filter((r) => !isWeekly(r));
+    const weekly = list.filter(isWeekly);
     return {
       today: list.filter((r) => st(r) === "open" || st(r) === "carried"),
       done: list.filter((r) => st(r) === "done"),
-      upcoming: list.filter((r) => r.startDate > day),
-      past: list.filter((r) => lastDay(r) < day && st(r) !== "carried").reverse(), // most recent first
+      upcoming: once.filter((r) => r.startDate > day),
+      // weekly reminders that still have a day to come, next one first (not the ones
+      // already listed under today / done today, so each shows once)
+      weekly: weekly.filter((r) => nextOccurrence(r, day) && !st(r))
+        .sort((a, b) => nextOccurrence(a, day).localeCompare(nextOccurrence(b, day)) || (a.time || "").localeCompare(b.time || "")),
+      past: once.filter((r) => lastDay(r) < day && st(r) !== "carried")
+        .concat(weekly.filter((r) => !nextOccurrence(r, day) && st(r) !== "carried"))
+        .sort((a, b) => lastDay(a).localeCompare(lastDay(b))).reverse(), // most recent first
     };
   }
 
@@ -318,6 +371,7 @@
       d.schemaVersion = 3;
       return d;
     },
+    3: (d) => { d.reminders.forEach((r) => { r.weekly = null; }); d.schemaVersion = 4; return d; }, // weekly reminders
   };
 
   function migrate(d) {
@@ -641,7 +695,7 @@
     // ----- reminders -----
     // Checks what was typed and returns a clean reminder (without id).
     // Empty optional fields are fine; "" dates/times become null.
-    function checkReminder({ name, startDate, endDate = null, time = null, description = "", location = "", carryOver = false, hourly = true }) {
+    function checkReminder({ name, startDate, endDate = null, time = null, description = "", location = "", carryOver = false, hourly = true, weekly = null }) {
       const n = typeof name === "string" ? name.trim().replace(/\s+/g, " ") : "";
       if (!n) fail("the reminder needs a name.");
       if (n.length > REMINDER_NAME_MAX) fail("name is too long (max " + REMINDER_NAME_MAX + " characters).");
@@ -656,7 +710,12 @@
       if (desc.length > REMINDER_DESC_MAX) fail("description is too long (max " + REMINDER_DESC_MAX + " characters).");
       const loc = typeof location === "string" ? location.trim().replace(/\s+/g, " ") : "";
       if (loc.length > REMINDER_PLACE_MAX) fail("location is too long (max " + REMINDER_PLACE_MAX + " characters).");
-      return { name: n, startDate, endDate: end === startDate ? null : end, time: t, description: desc, location: loc, carryOver: !!carryOver, hourly: hourly !== false };
+      const wk = weekly === "" || weekly === null || weekly === undefined ? null : Number(weekly);
+      if (wk !== null && (!isInt(wk) || wk < 0 || wk > 6)) fail("pick a day of the week for a weekly reminder.");
+      const r = { name: n, startDate, endDate: end, time: t, description: desc, location: loc, carryOver: !!carryOver, hourly: hourly !== false, weekly: wk };
+      if (wk === null && end === startDate) r.endDate = null; // a one-day reminder
+      if (wk !== null && !nextOccurrence(r, startDate)) fail("there's no " + WEEKDAYS[wk] + " between the start date and the end date.");
+      return r;
     }
 
     function addReminder(fields) {
@@ -683,6 +742,20 @@
         const rest = r.doneDates.filter((x) => x !== day);
         r.doneDates = (done ? rest.concat(day) : rest).sort().slice(-60);
         return r;
+      });
+    }
+
+    // Stops a weekly reminder from today on: earlier weeks stay (as past), today's and
+    // later ones are gone. If it never happened yet, it's removed. Returns { removed }.
+    function stopReminder(id, day = today()) {
+      return update((d) => {
+        const r = findById(d.reminders, id, "Reminder");
+        if (!isWeekly(r)) fail("only weekly reminders can be stopped. Use Delete instead.");
+        const prev = prevOccurrence(r, day);
+        if (!prev) { d.reminders = d.reminders.filter((x) => x.id !== id); return { removed: true }; }
+        r.endDate = prev;
+        r.carryOver = false; // stopping also stops an unfinished week from coming back
+        return { removed: false };
       });
     }
 
@@ -749,7 +822,7 @@
       markChoreDone, setChoreRange,
       addSubject, updateSubject, removeSubject, subjectUsage,
       addChore, updateChore, removeChore,
-      addReminder, updateReminder, removeReminder, setReminderDone,
+      addReminder, updateReminder, removeReminder, setReminderDone, stopReminder,
       getSettings, setSettings,
       addGym, addRun, addFootball, deleteTraining,
       setMetrics, getMetrics,
@@ -793,7 +866,7 @@
   const api = {
     SCHEMA_VERSION, STUDY_BLOCK_MIN, GROUPS, DEFAULT_SETTINGS, NAME_MAX,
     REMINDER_NAME_MAX, REMINDER_DESC_MAX, REMINDER_PLACE_MAX,
-    createStore, defaultData, validateData, validateReminder, reminderGroups, reminderState, validateSettings, validateMetric, settingsOf, migrate, MIGRATIONS,
+    createStore, defaultData, validateData, validateReminder, reminderGroups, reminderState, reminderOccursOn, reminderCarriedFrom, nextOccurrence, prevOccurrence, WEEKDAYS, validateSettings, validateMetric, settingsOf, migrate, MIGRATIONS,
     isDateStr, toDateStr, downloadBackup, importBackupFile,
   };
 
