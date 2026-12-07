@@ -22,7 +22,7 @@ const SY = PlannerSync;
 const NF = PlannerNotify;
 const LS = window.localStorage;
 // Shown at the bottom of Today. Must match CACHE_VERSION in sw.js (a test checks it).
-const APP_VERSION = "14";
+const APP_VERSION = "15";
 
 // Things that only matter while the screen is open (which panel is open, etc.).
 const ui = {
@@ -172,7 +172,7 @@ function renderMetrics(data, day) {
 
   if (m && !ui.editMetrics) {
     const sleep = (m.sleepHours !== undefined && m.sleepHours !== null) || (m.sleepPerf !== undefined && m.sleepPerf !== null)
-      ? h("p", { class: "muted small tight" }, "Sleep " + show(m.sleepHours, " h") + (m.sleepPerf !== undefined && m.sleepPerf !== null ? " · " + m.sleepPerf + "% of need" : ""))
+      ? h("p", { class: "muted small tight" }, "Sleep " + show(m.sleepHours, " h") + (m.sleepPerf !== undefined && m.sleepPerf !== null ? " · " + m.sleepPerf + "%" : ""))
       : null;
     fill("card-metrics", head,
       h("div", { class: "metric-row" },
