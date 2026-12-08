@@ -22,7 +22,7 @@ const SY = PlannerSync;
 const NF = PlannerNotify;
 const LS = window.localStorage;
 // Shown at the bottom of Today. Must match CACHE_VERSION in sw.js (a test checks it).
-const APP_VERSION = "15";
+const APP_VERSION = "16";
 
 // Things that only matter while the screen is open (which panel is open, etc.).
 const ui = {
@@ -113,6 +113,11 @@ function renderHeader(plan) {
   });
   document.getElementById("low-energy").checked = plan.lowEnergy;
   document.getElementById("low-energy-banner").hidden = !plan.lowEnergy;
+  const hb = document.getElementById("holiday-banner");
+  hb.hidden = !plan.holiday;
+  if (plan.holiday) fill("holiday-banner",
+    h("span", {}, holidayText(plan.holiday, plan.date) + " No chores or study today."),
+    h("button", { type: "button", class: "link", "data-action": "holiday-end" }, "End holiday"));
 
   const chips = plan.exams.filter((e) => e.daysLeft === null || e.daysLeft >= 0).map((e) => {
     const cls = e.daysLeft === null ? "" : e.daysLeft <= 7 ? " urgent" : e.daysLeft <= 21 ? " soon" : "";

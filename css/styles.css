@@ -83,6 +83,9 @@ button.link { background: none; color: var(--blue); padding: 6px 4px; min-height
 .exam-date { font-size: 0.7rem; color: var(--muted); }
 
 .banner { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; background: #422006; color: #fde68a; font-size: 0.85rem; }
+.banner.holiday { background: #083344; color: #a5f3fc; display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.banner.holiday[hidden] { display: none; }
+.banner.holiday .link { color: #67e8f9; }
 .undo-pill { margin-top: 10px; background: none; border: 1px solid var(--line); color: var(--muted); font-weight: 500; font-size: 0.85rem; padding: 6px 12px; min-height: 36px; border-radius: 18px; }
 
 /* ---------- badges, pills, chips ---------- */

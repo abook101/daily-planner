@@ -21,6 +21,11 @@
 //   timer     when a running study timer reaches its block length
 //   exam      not a notification: the next exam's countdown line on the widget
 //
+// Holiday mode (data.holidays): on holiday days there are no study or chore items
+// (the plan has none), the morning summary leaves out training, the evening study
+// nudge and the widget's exam line are gone, and the nags for all-day reminders
+// come every 3 hours instead of every hour. Reminders themselves still ring.
+//
 // The Worker address and key are saved on this phone only (localStorage), never
 // in backups and never on the public website. The pure parts (events, checks,
 // widget script) are tested in tests/notify.test.js.
@@ -45,6 +50,7 @@
   const TIMEOUT_MS = 15000;
   const DEFAULT_KINDS = { reminder: true, digest: true, study: true, timer: true, hourly: true };
   const DEFAULTS = { morning: "08:00", study: "18:00", lead: 10, hourlyEnd: "22:00" };
+  const NAG_HOURS = 1, HOLIDAY_NAG_HOURS = 3;  // nags: every hour, every 3 hours on holiday
 
   // ---------- small helpers ----------
   const isTime = (t) => /^([01]\d|2[0-3]):[0-5]\d$/.test(String(t));
@@ -126,10 +132,12 @@
     // reminders: every day of a multi-day reminder, minus the days marked Done; plus
     // reminders carried over from an earlier day; plus the hourly nags for all-day ones
     const tomorrow = addDays(today, 1);
+    const holiday = (d) => !!P.holidayOn(data.holidays, d);
     const nags = (r, d, title) => {
       if (!config.kinds.hourly || r.hourly === false || d > tomorrow) return;
       const end = localAt(d, config.hourlyEnd);
-      for (let t = localAt(d, config.morning) + 3600000, n = 1; t <= end; t += 3600000, n++) {
+      const step = (holiday(d) ? HOLIDAY_NAG_HOURS : NAG_HOURS) * 3600000;
+      for (let t = localAt(d, config.morning) + step, n = 1; t <= end; t += step, n++) {
         if (t <= nowMs) continue;   // a nag that is due now or already late is not worth sending
         events.push({ id: "nag:" + r.id + ":" + d + ":" + n, kind: "nag", title, body: "Still open. Open the planner and tap Done.", at: t, notifyAt: t, notify: true, widget: false });
       }
@@ -175,7 +183,7 @@
           if (chores.length) parts.push("Chores: " + list(chores));
           const rems = (data.reminders || []).filter((r) => ["open", "carried"].includes(P.reminderState(r, d)));
           if (rems.length) parts.push(rems.length + " reminder" + (rems.length === 1 ? "" : "s"));
-          if (d === today && plan.training && plan.training.label) parts.push(plan.training.label);
+          if (d === today && !holiday(d) && plan.training && plan.training.label) parts.push(plan.training.label);
           if (parts.length) events.push({ id: "digest:" + d, kind: "digest", title: d === today ? "Today's plan" : "Your plan for today", body: parts.join(" · "), at, notifyAt: at, notify: true });
         }
       }
@@ -198,7 +206,7 @@
     events.sort((a, b) => a.at - b.at || a.id.localeCompare(b.id));
 
     const next = L.nextExam(data.subjects, today);
-    const exam = next ? { name: next.name, at: localAt(next.examDate, EXAM_HOUR) } : null;
+    const exam = next && !holiday(today) ? { name: next.name, at: localAt(next.examDate, EXAM_HOUR) } : null;
 
     // The widget's "Today" list: open all-day reminders (and carried-over ones) for the whole day.
     const items = (data.reminders || [])

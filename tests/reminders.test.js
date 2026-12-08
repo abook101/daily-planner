@@ -317,7 +317,7 @@
     delete old.reminders[0].weekly;
     const st = fakeStorage({ "planner.data": JSON.stringify(old) });
     const s = newStore(st); s.load();
-    eq([s.get().schemaVersion, s.get().reminders[0].weekly], [4, null]);
+    eq([s.get().schemaVersion, s.get().reminders[0].weekly], [P.SCHEMA_VERSION, null]);
     ok(st.keys().includes("planner.backup.v3"), "backed up before upgrading");
   });
 

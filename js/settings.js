@@ -95,6 +95,8 @@ function renderSettings() {
   const subjects = data.subjects.slice().sort((a, b) => (a.examDate || "9999").localeCompare(b.examDate || "9999"));
 
   fill("settings-main",
+    holidayCard(data),
+
     h("section", { class: "card" },
       h("h2", {}, "Subjects and exams"),
       h("p", { class: "muted small tight" }, "Leave the date empty if it isn't known yet. Tick \"Date is final\" once it's confirmed (the ~ on Today goes away)."),
@@ -153,6 +155,43 @@ function renderSettings() {
     if (!el) continue;
     if (el.type === "checkbox") el.checked = v; else el.value = v;
   }
+}
+
+// ---------- holiday mode ----------
+// The rules (which days are holiday, what they change) are in store.js, plan.js
+// and notify.js, tested in tests/holiday.test.js.
+const dayText = (s) => new Date(s + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+function holidayText(p, day) {
+  if (p.start > day) return "Holiday planned from " + dayText(p.start) + (p.end ? " to " + dayText(p.end) : "") + ".";
+  return "Holiday mode is on" + (p.end ? " until " + dayText(p.end) + " (back to normal on " + dayText(PlannerLogic.addDays(p.end, 1)) + ")." : " until you switch it off.");
+}
+function holidayCard(data) {
+  const day = today();
+  const p = PlannerData.currentHoliday(data.holidays, day);
+  const intro = h("p", { class: "muted small tight" },
+    "On holiday days there are no chores and no study blocks or study notifications, and those days don't count toward chores being overdue. " +
+    "Your reminders still ring (all-day ones nag every 3 hours instead of every hour). Training still shows on Today.");
+  if (!p) {
+    return h("section", { class: "card", id: "holiday-card" },
+      h("h2", {}, "Holiday mode"),
+      intro,
+      h("div", { class: "field-row" },
+        sField("From", sDate("hol__start", day), "grow"),
+        sField("Until (optional)", sDate("hol__end", null), "grow")),
+      h("p", { class: "muted small tight" }, "Leave \"Until\" empty to keep it on until you switch it off. \"Until\" is your last day off."),
+      h("button", { type: "button", class: "wide", "data-action": "set-holiday-start" }, "Start holiday"),
+      msgLine("hol"));
+  }
+  return h("section", { class: "card", id: "holiday-card" },
+    h("h2", {}, "Holiday mode"),
+    h("p", { class: "banner holiday" }, holidayText(p, day)),
+    intro,
+    h("div", { class: "field-row" },
+      sField("Until (optional, last day off)", sDate("hol__end", p.end), "grow")),
+    h("div", { class: "btn-row" },
+      h("button", { type: "button", "data-action": "set-holiday-end-save" }, "Save end date"),
+      h("button", { type: "button", class: "secondary", "data-action": "holiday-end" }, p.start > day ? "Cancel holiday" : "End holiday now")),
+    msgLine("hol"));
 }
 
 // Laptop sync (Whoop), step 6. Saved on this phone only (not in backups).
@@ -276,6 +315,16 @@ const settingsActions = {
     ui.justSaved = "sync";
     render();
     formMsg("sync", "Laptop sync is off. Typing the numbers on Today still works.", false);
+  },
+  "set-holiday-start": () => {
+    saveSetting("hol", "Holiday mode on", () => store.startHoliday({ start: val("hol__start"), end: val("hol__end") || null }));
+  },
+  "set-holiday-end-save": () => {
+    saveSetting("hol", "Saved holiday end date", () => store.setHolidayEnd(val("hol__end") || null));
+  },
+  // Also the button on Today's holiday banner.
+  "holiday-end": () => {
+    saveSetting("hol", "Holiday mode off", () => store.endHoliday());
   },
   "set-study-save": () => {
     saveSetting("study", "Saved study block length", () => store.setSettings({ studyBlockMin: intVal("study__blockMin") }));
