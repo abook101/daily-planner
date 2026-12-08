@@ -134,7 +134,7 @@ function renderSettings() {
         sField("Pull", sNum("tgt__pull", st.pull)),
         sField("Legs", sNum("tgt__legs", st.legs))),
       h("div", { class: "field-row" },
-        sField("Runs (football counts)", sNum("tgt__runs", st.runs))),
+        sField("Runs (football and other sports count)", sNum("tgt__runs", st.runs))),
       h("p", { class: "muted small tight" }, "One gym session can cover several groups (e.g. upper body = Push + Pull). Defaults: gym 3–4, Push 2, Pull 2, Legs 1, runs 2."),
       h("button", { type: "button", class: "wide", "data-action": "set-targets-save" }, "Save training targets"),
       msgLine("tgt")),

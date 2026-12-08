@@ -314,3 +314,11 @@ Today shows a banner with *End holiday*. On holiday days: no chores, no study bl
 nudge, no study/chores/training in the morning summary, no exam line on the widget, and all-day
 reminder nags every 3 hours instead of every hour. Reminders and carried-over reminders still ring.
 No Worker or widget-script change: the app just uploads fewer events.
+
+### Other sports (version 17)
+
+On Today, Training has a **+ Other sport** button for any sport that isn't gym, running or football.
+You type the sport's name, the duration and the average heart rate zone (1 to 5). Zone 3 to 5 counts as
+hard cardio (like football), zone 1 to 2 as light cardio (like a zone 2 run). Every other sport counts as one
+session toward the weekly cardio target, the same as a run or football, so the plan maths didn't change.
+The week pills show "Other hard" and "Other light". Data upgrades to schema version 6 (nothing to convert).
