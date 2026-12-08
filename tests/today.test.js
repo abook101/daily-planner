@@ -204,6 +204,14 @@
     eq(T.studyLogged(st.get(), TODAY).today.map((x) => x.id), [s.id]);
   });
 
+  test("week tally splits other sports into hard and light", () => {
+    const store = P.createStore(fakeStorage());
+    store.addSport({ name: "Padel", hrZone: 4, durationMin: 60, date: TODAY });
+    store.addSport({ name: "Swim", hrZone: 2, durationMin: 40, date: TODAY });
+    const w = T.weekTally(store.get().training, TODAY);
+    eq([w.sportsHard, w.sportsLight], [1, 1]);
+  });
+
   test("formatMinutes", () => {
     eq(T.formatMinutes(45), "45 min");
     eq(T.formatMinutes(120), "2 h");

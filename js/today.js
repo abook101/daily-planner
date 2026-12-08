@@ -19,6 +19,7 @@
 
 (function (root) {
   const L = typeof module !== "undefined" && module.exports ? require("./plan.js") : root.PlannerLogic;
+  const P = typeof module !== "undefined" && module.exports ? require("./store.js") : root.PlannerData;
 
   const TIMER_KEY = "planner.timer";
   const UNDO_KEY = "planner.undo";
@@ -139,6 +140,8 @@
       gymMin: targets.gymMin, gymMax: targets.gymMax,
       runs: week.filter((t) => t.type === "run").length,
       football: week.filter((t) => t.type === "football").length,
+      sportsHard: week.filter((t) => t.type === "sport" && P.sportIntensity(t.hrZone) === "hard").length,
+      sportsLight: week.filter((t) => t.type === "sport" && P.sportIntensity(t.hrZone) === "light").length,
       cardioTarget: targets.cardio,
     };
   }

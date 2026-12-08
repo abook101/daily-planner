@@ -94,6 +94,20 @@
     eq(s.get().training.map((t) => t.type), ["gym", "run", "football"]);
   });
 
+  test("other sports: name, zone and duration are stored and checked", () => {
+    const s = newStore();
+    const t = s.addSport({ name: "  Padel ", hrZone: 4, durationMin: 60 });
+    eq([t.type, t.name, t.hrZone, t.durationMin], ["sport", "Padel", 4, 60]);
+    eq(P.validateData(s.get()), [], "valid");
+    const bad = JSON.parse(JSON.stringify(s.get()));
+    bad.training[0].hrZone = 6; bad.training[0].name = "";
+    eq(P.validateData(bad).length, 2, "bad zone + empty name are caught");
+  });
+
+  test("zone 1-2 is light cardio, zone 3-5 is hard cardio", () => {
+    eq([1, 2, 3, 4, 5].map(P.sportIntensity), ["light", "light", "hard", "hard", "hard"]);
+  });
+
   test("whoop metrics and manual metrics are stored per day", () => {
     const s = newStore();
     s.setMetrics("2026-11-25", { recovery: 67, hrv: 82, rhr: 52, source: "whoop" });

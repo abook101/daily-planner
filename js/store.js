@@ -18,7 +18,7 @@
 "use strict";
 
 (function (root) {
-  const SCHEMA_VERSION = 5; // 2 = reminders added, 3 = reminders can be marked done / carried over / nagged hourly (27 Nov 2026), 4 = weekly reminders (29 Nov 2026), 5 = holiday mode (8 Dec 2026)
+  const SCHEMA_VERSION = 6; // 2 = reminders added, 3 = reminders can be marked done / carried over / nagged hourly (27 Nov 2026), 4 = weekly reminders (29 Nov 2026), 5 = holiday mode (8 Dec 2026), 6 = other sports in training (8 Dec 2026)
   const KEY = "planner.data";
   const KEY_PREV = "planner.data.prev";
   const KEY_BEFORE_IMPORT = "planner.backup.before-import";
@@ -26,7 +26,11 @@
   const STUDY_BLOCK_MIN = 45; // default only; the real one is settings.studyBlockMin
 
   const GROUPS = ["push", "pull", "legs"];
-  const TRAINING_TYPES = ["gym", "run", "football"];
+  const TRAINING_TYPES = ["gym", "run", "football", "sport"];
+  // Other sports: average heart-rate zone 3-5 counts as hard cardio (like football),
+  // zone 1-2 as light cardio (like a zone 2 run).
+  const SPORT_HARD_FROM_ZONE = 3;
+  const sportIntensity = (zone) => (zone >= SPORT_HARD_FROM_ZONE ? "hard" : "light");
   const METRIC_SOURCES = ["manual", "whoop"];
 
   // ---------- small helpers ----------
@@ -72,7 +76,7 @@
     studyBlockMin: 45,          // length of one study block
     gymMin: 3, gymMax: 4,       // gym sessions per week (Mon–Sun)
     push: 2, pull: 2, legs: 1,  // sessions per muscle group per week
-    runs: 2,                    // runs per week (football counts too)
+    runs: 2,                    // runs per week (football and other sports count too)
   };
   const NAME_MAX = 60;
 
@@ -150,7 +154,7 @@
     if (!t || typeof t !== "object") return [where + ": not an object"];
     if (!isText(t.id)) e.push(where + ": missing id");
     if (!isDateStr(t.date)) e.push(where + ": bad date");
-    if (!TRAINING_TYPES.includes(t.type)) return e.concat(where + ": type must be gym, run or football");
+    if (!TRAINING_TYPES.includes(t.type)) return e.concat(where + ": type must be gym, run, football or sport");
     if (t.durationMin !== null && (!isNum(t.durationMin) || t.durationMin <= 0 || t.durationMin > 600)) {
       e.push(where + ": durationMin must be 1–600 or empty");
     }
@@ -165,6 +169,10 @@
           if (!isInt(n) || n < 1 || n > 100) e.push(where + ": sets for '" + g + "' must be 1–100");
         }
       }
+    }
+    if (t.type === "sport") {
+      if (!isText(t.name) || t.name.length > 40) e.push(where + ": sport needs a name (up to 40 characters)");
+      if (!isInt(t.hrZone) || t.hrZone < 1 || t.hrZone > 5) e.push(where + ": hrZone must be 1–5");
     }
     if (t.type === "run") {
       if (t.distanceKm !== null && (!isNum(t.distanceKm) || t.distanceKm <= 0 || t.distanceKm > 100)) {
@@ -419,6 +427,7 @@
     },
     3: (d) => { d.reminders.forEach((r) => { r.weekly = null; }); d.schemaVersion = 4; return d; }, // weekly reminders
     4: (d) => { d.holidays = []; d.schemaVersion = 5; return d; }, // holiday mode
+    5: (d) => { d.schemaVersion = 6; return d; }, // other sports: new training type, nothing to convert
   };
 
   function migrate(d) {
@@ -589,6 +598,13 @@
     function addFootball({ durationMin = null, date = today(), notes = "" }) {
       return update((d) => {
         const t = { id: newId(), date, type: "football", durationMin, notes };
+        d.training.push(t);
+        return t;
+      });
+    }
+    function addSport({ name, hrZone, durationMin = null, date = today(), notes = "" }) {
+      return update((d) => {
+        const t = { id: newId(), date, type: "sport", name: String(name || "").trim(), hrZone, durationMin, notes };
         d.training.push(t);
         return t;
       });
@@ -917,7 +933,7 @@
       addReminder, updateReminder, removeReminder, setReminderDone, stopReminder,
       startHoliday, setHolidayEnd, endHoliday,
       getSettings, setSettings,
-      addGym, addRun, addFootball, deleteTraining,
+      addGym, addRun, addFootball, addSport, deleteTraining,
       setMetrics, getMetrics,
       setChecked, isChecked,
       exportJSON, checkImport, applyImport, undoImport,
@@ -957,7 +973,7 @@
   }
 
   const api = {
-    SCHEMA_VERSION, STUDY_BLOCK_MIN, GROUPS, DEFAULT_SETTINGS, NAME_MAX,
+    SCHEMA_VERSION, SPORT_HARD_FROM_ZONE, sportIntensity, STUDY_BLOCK_MIN, GROUPS, DEFAULT_SETTINGS, NAME_MAX,
     REMINDER_NAME_MAX, REMINDER_DESC_MAX, REMINDER_PLACE_MAX,
     createStore, defaultData, validateData, validateReminder, validateHolidays, holidayOn, currentHoliday, holidayDaysBetween, reminderGroups, reminderState, reminderOccursOn, reminderCarriedFrom, nextOccurrence, prevOccurrence, WEEKDAYS, validateSettings, validateMetric, settingsOf, migrate, MIGRATIONS,
     isDateStr, toDateStr, downloadBackup, importBackupFile,

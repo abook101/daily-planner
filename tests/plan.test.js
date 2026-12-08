@@ -297,6 +297,14 @@
     eq(L.suggestTraining(d, "2026-11-27").label, "Optional easy run");
   });
 
+  test("other sports count as cardio, split into hard (zone 3-5) and light (zone 1-2)", () => {
+    const sport = (date, hrZone) => ({ id: id(), date, type: "sport", name: "Padel", hrZone, durationMin: 60, notes: "" });
+    const wp = L.weeklyProgress([sport("2026-11-23", 4), sport("2026-11-24", 2)], TODAY);
+    eq([wp.sports, wp.sportsHard, wp.sportsLight, wp.cardio, wp.cardioMet], [2, 1, 1, 2, true]);
+    const one = L.weeklyProgress([sport("2026-11-23", 5)], TODAY);
+    eq([one.cardio, one.cardioMet], [1, false], "one sport is one cardio session");
+  });
+
   test("football counts as cardio", () => {
     const wp = L.weeklyProgress([football("2026-11-23"), run("2026-11-24")], TODAY);
     eq([wp.cardio, wp.cardioMet], [2, true]);

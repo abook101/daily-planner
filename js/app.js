@@ -22,13 +22,14 @@ const SY = PlannerSync;
 const NF = PlannerNotify;
 const LS = window.localStorage;
 // Shown at the bottom of Today. Must match CACHE_VERSION in sw.js (a test checks it).
-const APP_VERSION = "16";
+const APP_VERSION = "17";
 
 // Things that only matter while the screen is open (which panel is open, etc.).
 const ui = {
-  panel: null,           // "gym" | "run" | "football" | null: which log form is open
+  panel: null,           // "gym" | "run" | "football" | "sport" | null: which log form is open
   gymGroups: [],         // chips picked in the gym form
   gymSets: {},           // sets typed in the gym form (kept while chips change)
+  sport: { name: "", min: "", zone: null }, // the "other sport" form (kept while the zone chips change)
   editMetrics: false,
   open: {},              // which <details> sections are expanded
   justSaved: null,       // Settings: the form just saved (its fields are redrawn from the data)
@@ -217,6 +218,7 @@ function renderTraining(plan, data, day) {
     }
     const mins = t.durationMin ? t.durationMin + " min" : "";
     if (t.type === "run") return "Run" + (t.distanceKm ? " " + t.distanceKm + " km" : "") + (mins ? " · " + mins : "");
+    if (t.type === "sport") return t.name + (mins ? " · " + mins : "") + " · Zone " + t.hrZone + " (" + PlannerData.sportIntensity(t.hrZone) + " cardio)";
     return "Football" + (mins ? " · " + mins : "");
   };
 
@@ -248,6 +250,20 @@ function renderTraining(plan, data, day) {
       h("button", { type: "button", class: "wide", "data-action": "log-football" }, "Log football"));
   }
 
+  if (ui.panel === "sport") {
+    const z = ui.sport.zone;
+    panel = h("div", { class: "panel" },
+      h("div", { class: "field-row" },
+        h("label", { class: "field" }, h("span", {}, "Sport"), h("input", { id: "sp-name", type: "text", maxlength: "40", placeholder: "e.g. Padel", value: ui.sport.name })),
+        h("label", { class: "field" }, h("span", {}, "Duration (min)"), h("input", { id: "sp-min", type: "text", inputmode: "numeric", placeholder: "e.g. 60", value: ui.sport.min }))),
+      h("p", { class: "muted small tight" }, "Average heart rate zone"),
+      h("div", { class: "chips" }, [1, 2, 3, 4, 5].map((n) => h("button", {
+        type: "button", class: "chip" + (z === n ? " on" : ""), "data-action": "sport-zone", "data-zone": String(n),
+      }, "Zone " + n))),
+      h("p", { class: "muted small tight" }, z ? "Zone " + z + " counts as " + PlannerData.sportIntensity(z) + " cardio (" + (PlannerData.sportIntensity(z) === "hard" ? "like football" : "like a zone 2 run") + ")." : "Zone 3–5 counts as hard cardio, zone 1–2 as light."),
+      h("button", { type: "button", class: "wide", "data-action": "log-sport" }, "Log sport"));
+  }
+
   const pill = (label, have, target) => h("span", { class: "pill" + (target && have >= target ? " met" : "") },
     label + " " + have + (target ? "/" + target : ""));
 
@@ -258,7 +274,7 @@ function renderTraining(plan, data, day) {
     s.detail ? h("p", { class: "muted small tight" }, s.detail) : null,
     details("training-why", "Why?", h("p", { class: "muted small" }, s.reason)),
     logged.length ? h("ul", { class: "logged" }, logged.map((t) => h("li", {}, "✓ " + describe(t)))) : null,
-    h("div", { class: "btn-row tabs" }, tab("gym", "+ Gym"), tab("run", "+ Run"), tab("football", "+ Football")),
+    h("div", { class: "btn-row tabs" }, tab("gym", "+ Gym"), tab("run", "+ Run"), tab("football", "+ Football"), tab("sport", "+ Other sport")),
     panel,
     h("div", { class: "pills" },
       pill("Push", week.groups.push, week.targets.push),
@@ -266,7 +282,9 @@ function renderTraining(plan, data, day) {
       pill("Legs", week.groups.legs, week.targets.legs),
       h("span", { class: "pill" + (week.gymSessions >= week.gymMin ? " met" : "") }, "Gym " + week.gymSessions + "/" + week.gymMin + "–" + week.gymMax),
       pill("Runs", week.runs, 0),
-      pill("Football", week.football, 0)),
+      pill("Football", week.football, 0),
+      week.sportsHard + week.sportsLight ? pill("Other hard", week.sportsHard, 0) : null,
+      week.sportsHard + week.sportsLight ? pill("Other light", week.sportsLight, 0) : null),
     h("p", { class: "muted small tight" }, "This week (Mon–Sun). A group counts with 3+ sets."));
 }
 
@@ -460,6 +478,20 @@ const actions = {
     const min = T.parseNum(val("fb-min"));
     if (Number.isNaN(min)) return showToast("Numbers only, please.", false);
     if (act("Football", () => store.addFootball({ durationMin: min }))) { ui.panel = null; render(); }
+  },
+
+  "sport-zone": (el) => {
+    ui.sport = { name: val("sp-name"), min: val("sp-min"), zone: Number(el.dataset.zone) };
+    render();
+  },
+  "log-sport": () => {
+    const name = val("sp-name").trim(), min = T.parseNum(val("sp-min")), zone = ui.sport.zone;
+    if (!name) return showToast("Give the sport a name.", false);
+    if (Number.isNaN(min)) return showToast("Duration: numbers only.", false);
+    if (!zone) return showToast("Pick the average heart rate zone.", false);
+    if (act(name + " (zone " + zone + ")", () => store.addSport({ name, hrZone: zone, durationMin: min }))) {
+      ui.panel = null; ui.sport = { name: "", min: "", zone: null }; render();
+    }
   },
 
   "timer-start": (el) => {

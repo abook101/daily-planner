@@ -48,7 +48,7 @@
     return {
       week: { push: s.push, pull: s.pull, legs: s.legs },
       minSets: MIN_SETS, gymMin: s.gymMin, gymMax: s.gymMax,
-      cardio: s.runs,                // runs + football
+      cardio: s.runs,                // runs + football + other sports
     };
   }
 
@@ -344,16 +344,20 @@
     }
     const runs = week.filter((t) => t.type === "run").length;
     const football = week.filter((t) => t.type === "football").length;
+    const sports = week.filter((t) => t.type === "sport");
+    const sportsHard = sports.filter((t) => P.sportIntensity(t.hrZone) === "hard").length;
+    const sportsLight = sports.length - sportsHard;
     const gymSessions = gym.length;
     const groupsMet = GROUPS.every((g) => deficits[g] === 0);
     return {
       weekStart: start, targets: T,
       gymSessions, groups, deficits, lastTrained, runs, football,
-      cardio: runs + football,
+      sports: sports.length, sportsHard, sportsLight,
+      cardio: runs + football + sports.length,
       daysLeftInWeek: 7 - weekday(today), // including today
       gymMet: gymSessions >= T.gymMin && groupsMet,
       gymMaxed: gymSessions >= T.gymMax,
-      cardioMet: runs + football >= T.cardio,
+      cardioMet: runs + football + sports.length >= T.cardio,
     };
   }
 
@@ -440,7 +444,7 @@
 
     let s;
     if (done.length) {
-      const what = done.map((t) => t.type === "gym" ? "gym (" + t.groups.map((g) => GROUP_NAME[g]).join(" + ") + ")" : t.type).join(", ");
+      const what = done.map((t) => t.type === "gym" ? "gym (" + t.groups.map((g) => GROUP_NAME[g]).join(" + ") + ")" : t.type === "sport" ? t.name : t.type).join(", ");
       s = { type: "done", key: "training:done", focus: [], label: "Training done for today", detail: "", reason: "Already logged " + what + " today. Recover well." };
     } else if (lowEnergy) {
       s = rest("Low energy mode: an easy walk still keeps the habit going.");
