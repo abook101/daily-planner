@@ -144,8 +144,11 @@
     return when + "; " + studied + (focus ? ". Closest exam, so both blocks go here." : ".");
   }
 
-  // Suggests today's study blocks (2 normally, 1 in low energy mode).
+  // Suggests today's study blocks (2 normally, 1 in low energy mode, none on holiday).
   function suggestStudy(data, today, options) {
+    if (P.holidayOn(data.holidays, today)) {
+      return { blocks: [], reason: "Holiday mode: no study blocks today. You can still log study below if you do some." };
+    }
     const count = (options && options.blocks) || STUDY_BLOCKS_PER_DAY;
     const ranked = studyScores(data, today);
     if (ranked.length === 0) {
@@ -180,11 +183,14 @@
   //   "due-soon" – minDays to maxDays since last done: do it when you can
   //   "overdue"  – more than maxDays since last done
   //   "done-today"
-  function choreStatus(chore, today) {
+  // Holiday days (holiday mode) don't count: a chore done 3 days before a 10-day
+  // holiday is "3 days ago" on the first day back.
+  function choreStatus(chore, today, holidays) {
     if (!chore.lastDone) {
       return { status: "never", daysSince: null, label: "Not logged yet" };
     }
-    const daysSince = Math.max(0, daysBetween(chore.lastDone, today)); // future date (clock wrong) = 0
+    const away = P.holidayDaysBetween(holidays, chore.lastDone, today);
+    const daysSince = Math.max(0, daysBetween(chore.lastDone, today) - away); // future date (clock wrong) = 0
     if (chore.lastDone >= today) return { status: "done-today", daysSince: 0, label: "Done today" };
     let status, label;
     if (daysSince > chore.maxDays) {
@@ -200,8 +206,8 @@
     return { status, daysSince, label };
   }
 
-  function allChoreStatuses(chores, today) {
-    return chores.map((c) => Object.assign({ choreId: c.id, name: c.name, minDays: c.minDays, maxDays: c.maxDays, daily: c.maxDays === 1 }, choreStatus(c, today)));
+  function allChoreStatuses(chores, today, holidays) {
+    return chores.map((c) => Object.assign({ choreId: c.id, name: c.name, minDays: c.minDays, maxDays: c.maxDays, daily: c.maxDays === 1 }, choreStatus(c, today, holidays)));
   }
 
   function choreReason(c) {
@@ -222,7 +228,10 @@
   // A non-daily chore already done today counts as today's chore.
   function suggestChores(data, today, options) {
     const lowEnergy = options && options.lowEnergy;
-    const all = allChoreStatuses(data.chores, today);
+    const all = allChoreStatuses(data.chores, today, data.holidays);
+    if (P.holidayOn(data.holidays, today)) {
+      return { chores: [], all, reason: "Holiday mode: no chores. Days away don't count toward overdue." };
+    }
     const daily = all.filter((c) => c.daily);
     const others = all.filter((c) => !c.daily);
 
@@ -465,6 +474,7 @@
     return {
       date: today,
       lowEnergy,
+      holiday: P.holidayOn(data.holidays, today), // { start, end } or null
       exams: examCountdown(data.subjects, today),
       study: suggestStudy(data, today, { blocks: lowEnergy ? 1 : STUDY_BLOCKS_PER_DAY }),
       chores: suggestChores(data, today, { lowEnergy }),

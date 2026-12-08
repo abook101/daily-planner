@@ -110,6 +110,9 @@ plus the most overdue other chore, plus a second one only if it is overdue too.
 
 **Low energy mode.** 1 study block, dishes only, rest or a walk, so no day is a total zero.
 
+**Holiday mode.** On holiday days: no chores and no study blocks; training is still suggested.
+Holiday days don't count toward "days since a chore was done", so nothing comes back overdue.
+
 ## The Today screen (step 4)
 
 From top to bottom:
@@ -202,8 +205,8 @@ All of these need nothing installed except Python (and Node, optional):
 
 | What | How | Count |
 |---|---|---|
-| App (in the browser) | `python -m http.server 8000`, open http://localhost:8000/tests/ | 178 |
-| App (Node) | `node tests/data.test.js` (and `plan`, `today`, `settings`, `sync`, `reminders`, `notify`) | 178 |
+| App (in the browser) | `python -m http.server 8000`, open http://localhost:8000/tests/ | 187 |
+| App (Node) | `node tests/data.test.js` (and `plan`, `today`, `settings`, `sync`, `reminders`, `notify`, `holiday`) | 187 |
 | Laptop sync | `python sync/test_whoop_sync.py` | 21 |
 | Website has no private files | `python tools/test_build_site.py` | 4 |
 
@@ -301,3 +304,13 @@ schemaVersion 4, older data and backups upgrade automatically). Due on that week
 from the start date until the end date. *Stop* (`stopReminder`) sets the end date to the last week
 before today. Carry over works per week. Notifications need no Worker change: the app uploads the
 next 4 weeks of each weekly reminder, so they keep ringing even if the app isn't opened for a while.
+
+### Holiday mode (version 16)
+
+*Settings > Holiday mode*: pick the first day (default today) and, optionally, the last day off;
+empty = until you switch it off. Saved as `holidays: [{ start, end }]` in the data (schemaVersion 5,
+older data and backups upgrade automatically; past holidays are kept so chore counting stays right).
+Today shows a banner with *End holiday*. On holiday days: no chores, no study blocks, no study
+nudge, no study/chores/training in the morning summary, no exam line on the widget, and all-day
+reminder nags every 3 hours instead of every hour. Reminders and carried-over reminders still ring.
+No Worker or widget-script change: the app just uploads fewer events.

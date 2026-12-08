@@ -18,7 +18,7 @@
 "use strict";
 
 (function (root) {
-  const SCHEMA_VERSION = 4; // 2 = reminders added, 3 = reminders can be marked done / carried over / nagged hourly (27 Nov 2026), 4 = weekly reminders (29 Nov 2026)
+  const SCHEMA_VERSION = 5; // 2 = reminders added, 3 = reminders can be marked done / carried over / nagged hourly (27 Nov 2026), 4 = weekly reminders (29 Nov 2026), 5 = holiday mode (8 Dec 2026)
   const KEY = "planner.data";
   const KEY_PREV = "planner.data.prev";
   const KEY_BEFORE_IMPORT = "planner.backup.before-import";
@@ -105,6 +105,7 @@
       checkoffs: {}, // { "2026-11-25": ["chore:dishes", "study:maths1:1"] }
       settings: clone(DEFAULT_SETTINGS),
       reminders: [], // [{ id, name, startDate, endDate, time, description, location, doneDates, carryOver, hourly, weekly }]
+      holidays: [],  // [{ start: "2026-12-20", end: "2027-01-03" | null (= until switched off) }]
     };
   }
 
@@ -291,6 +292,50 @@
     };
   }
 
+  // ----- holiday mode -----
+  // data.holidays is a list of { start, end } periods (both days included; end null =
+  // "until I switch it off"). On a holiday day the plan has no chores and no study,
+  // and holiday days don't count toward "days since a chore was done", so chores
+  // don't pile up as overdue while you're away. Past holidays are kept for that reason.
+  function validateHolidays(list) {
+    if (!Array.isArray(list)) return ["holidays must be a list"];
+    const e = [];
+    list.forEach((p, i) => {
+      const where = "holidays[" + i + "]";
+      if (!p || typeof p !== "object") { e.push(where + ": not an object"); return; }
+      if (!isDateStr(p.start)) e.push(where + ": bad start date");
+      if (p.end !== null && !isDateStr(p.end)) e.push(where + ": bad end date");
+      else if (p.end !== null && isDateStr(p.start) && p.end < p.start) e.push(where + ": end is before start");
+    });
+    if (e.length) return e;
+    const sorted = list.slice().sort((a, b) => a.start.localeCompare(b.start));
+    for (let i = 1; i < sorted.length; i++) {
+      const prev = sorted[i - 1];
+      if (prev.end === null || prev.end >= sorted[i].start) e.push("holidays overlap (" + prev.start + " and " + sorted[i].start + ")");
+    }
+    return e;
+  }
+  // The holiday period that includes `day`, or null.
+  function holidayOn(holidays, day) {
+    return (holidays || []).find((p) => p.start <= day && (p.end === null || day <= p.end)) || null;
+  }
+  // The holiday that is on now, or else the next one planned (or null).
+  function currentHoliday(holidays, day) {
+    return holidayOn(holidays, day) ||
+      (holidays || []).filter((p) => p.start > day).sort((a, b) => a.start.localeCompare(b.start))[0] || null;
+  }
+  // How many holiday days lie after `from` up to and including `to`.
+  function holidayDaysBetween(holidays, from, to) {
+    let n = 0;
+    for (const p of holidays || []) {
+      const a = p.start > shiftDays(from, 1) ? p.start : shiftDays(from, 1);
+      const b = p.end === null || p.end > to ? to : p.end;
+      if (a <= b) n += Math.round((Date.UTC(...ymd(b)) - Date.UTC(...ymd(a))) / 86400000) + 1;
+    }
+    return n;
+  }
+  function ymd(s) { const [y, m, d] = s.split("-").map(Number); return [y, m - 1, d]; }
+
   // Settings errors are written for people, because they show up on the
   // Settings screen as they are.
   function validateSettings(s) {
@@ -325,7 +370,7 @@
     if (!d || typeof d !== "object" || Array.isArray(d)) return ["data is not an object"];
     const e = [];
     if (d.schemaVersion !== SCHEMA_VERSION) e.push("schemaVersion should be " + SCHEMA_VERSION + ", got " + d.schemaVersion);
-    for (const k of ["subjects", "studySessions", "chores", "training", "reminders"]) {
+    for (const k of ["subjects", "studySessions", "chores", "training", "reminders", "holidays"]) {
       if (!Array.isArray(d[k])) e.push(k + " must be a list");
     }
     for (const k of ["metrics", "checkoffs"]) {
@@ -357,6 +402,7 @@
       if (!isDateStr(date)) e.push("checkoffs: bad date key '" + date + "'");
       if (!Array.isArray(list) || !list.every(isText)) e.push("checkoffs[" + date + "]: must be a list of names");
     }
+    e.push(...validateHolidays(d.holidays));
     if (d.settings !== undefined) e.push(...validateSettings(d.settings));
     return e;
   }
@@ -372,6 +418,7 @@
       return d;
     },
     3: (d) => { d.reminders.forEach((r) => { r.weekly = null; }); d.schemaVersion = 4; return d; }, // weekly reminders
+    4: (d) => { d.holidays = []; d.schemaVersion = 5; return d; }, // holiday mode
   };
 
   function migrate(d) {
@@ -766,6 +813,51 @@
       });
     }
 
+    // ----- holiday mode -----
+    // Starts a holiday (from `start`, default today; `end` empty = until switched off).
+    // Only one holiday can be on or planned at a time.
+    function startHoliday({ start = today(), end = null } = {}) {
+      if (!isDateStr(start)) fail("pick the first day of the holiday.");
+      if (end === "") end = null;
+      if (end !== null && !isDateStr(end)) fail("the end date isn't a real date.");
+      if (end !== null && end < start) fail("the holiday can't end before it starts.");
+      if (end !== null && end < today()) fail("that holiday is already over.");
+      return update((d) => {
+        if (currentHoliday(d.holidays, today())) fail("a holiday is already on or planned. Change or end that one first.");
+        const p = { start, end };
+        d.holidays.push(p);
+        d.holidays.sort((a, b) => a.start.localeCompare(b.start));
+        return p;
+      });
+    }
+
+    // Changes the last day of the current (or planned) holiday. Empty = until switched off.
+    function setHolidayEnd(end) {
+      if (end === "" || end === undefined) end = null;
+      if (end !== null && !isDateStr(end)) fail("the end date isn't a real date.");
+      if (end !== null && end < today()) fail("the end date can't be in the past. Use End holiday instead.");
+      return update((d) => {
+        const p = currentHoliday(d.holidays, today());
+        if (!p) fail("there is no holiday to change.");
+        if (end !== null && end < p.start) fail("the holiday can't end before it starts (" + p.start + ").");
+        p.end = end;
+        return p;
+      });
+    }
+
+    // Ends the holiday now: today is a normal day again. A holiday that hasn't
+    // started yet (or started today) is removed. Returns { removed }.
+    function endHoliday() {
+      const day = today();
+      return update((d) => {
+        const p = currentHoliday(d.holidays, day);
+        if (!p) fail("holiday mode isn't on.");
+        if (p.start >= day) { d.holidays = d.holidays.filter((x) => x !== p); return { removed: true }; }
+        p.end = shiftDays(day, -1);
+        return { removed: false };
+      });
+    }
+
     // ----- backups: export / import -----
     function exportJSON() {
       load(); // always start from what is saved (another tab may have changed it)
@@ -823,6 +915,7 @@
       addSubject, updateSubject, removeSubject, subjectUsage,
       addChore, updateChore, removeChore,
       addReminder, updateReminder, removeReminder, setReminderDone, stopReminder,
+      startHoliday, setHolidayEnd, endHoliday,
       getSettings, setSettings,
       addGym, addRun, addFootball, deleteTraining,
       setMetrics, getMetrics,
@@ -866,7 +959,7 @@
   const api = {
     SCHEMA_VERSION, STUDY_BLOCK_MIN, GROUPS, DEFAULT_SETTINGS, NAME_MAX,
     REMINDER_NAME_MAX, REMINDER_DESC_MAX, REMINDER_PLACE_MAX,
-    createStore, defaultData, validateData, validateReminder, reminderGroups, reminderState, reminderOccursOn, reminderCarriedFrom, nextOccurrence, prevOccurrence, WEEKDAYS, validateSettings, validateMetric, settingsOf, migrate, MIGRATIONS,
+    createStore, defaultData, validateData, validateReminder, validateHolidays, holidayOn, currentHoliday, holidayDaysBetween, reminderGroups, reminderState, reminderOccursOn, reminderCarriedFrom, nextOccurrence, prevOccurrence, WEEKDAYS, validateSettings, validateMetric, settingsOf, migrate, MIGRATIONS,
     isDateStr, toDateStr, downloadBackup, importBackupFile,
   };
 
