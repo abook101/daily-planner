@@ -22,7 +22,7 @@ const SY = PlannerSync;
 const NF = PlannerNotify;
 const LS = window.localStorage;
 // Shown at the bottom of Today. Must match CACHE_VERSION in sw.js (a test checks it).
-const APP_VERSION = "19";
+const APP_VERSION = "20";
 
 // Things that only matter while the screen is open (which panel is open, etc.).
 const ui = {
@@ -256,10 +256,10 @@ function renderTraining(plan, data, day) {
       h("div", { class: "field-row" },
         h("label", { class: "field" }, h("span", {}, "Sport"), h("input", { id: "sp-name", type: "text", maxlength: "40", placeholder: "e.g. Padel", value: ui.sport.name })),
         h("label", { class: "field" }, h("span", {}, "Duration (min)"), h("input", { id: "sp-min", type: "text", inputmode: "numeric", placeholder: "e.g. 60", value: ui.sport.min }))),
-      h("p", { class: "muted small tight" }, "Average heart rate zone"),
-      h("div", { class: "chips" }, [1, 2, 3, 4, 5].map((n) => h("button", {
+      h("p", { class: "muted small", style: "margin-bottom: 0" }, "Average heart rate zone"),
+      h("div", { class: "chips zones" }, [1, 2, 3, 4, 5].map((n) => h("button", {
         type: "button", class: "chip" + (z === n ? " on" : ""), "data-action": "sport-zone", "data-zone": String(n),
-      }, "Zone " + n))),
+      }, String(n)))),
       h("p", { class: "muted small tight" }, z ? "Zone " + z + " counts as " + PlannerData.sportIntensity(z) + " cardio (" + (PlannerData.sportIntensity(z) === "hard" ? "like football" : "like a zone 2 run") + ")." : "Zone 3–5 counts as hard cardio, zone 1–2 as light."),
       h("button", { type: "button", class: "wide", "data-action": "log-sport" }, "Log sport"));
   }
