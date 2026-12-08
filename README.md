@@ -322,3 +322,5 @@ You type the sport's name, the duration and the average heart rate zone (1 to 5)
 hard cardio (like football), zone 1 to 2 as light cardio (like a zone 2 run). Every other sport counts as one
 session toward the weekly cardio target, the same as a run or football, so the plan maths didn't change.
 The week pills show "Other hard" and "Other light". Data upgrades to schema version 6 (nothing to convert).
+
+(Version 18: the Football and Other hard/light pills only show once they are 1 or more.)
