@@ -32,7 +32,7 @@ function notifyCard() {
     h("div", { class: "panel" },
       kind("reminder", "Reminders (at their time; no time = morning plan time)"),
       kind("digest", "Morning plan (study, chores, reminders, training)"),
-      kind("study", "Study nudge if nothing is logged yet today"),
+      kind("study", "Study nudge until today's study blocks are done"),
       kind("hourly", "All-day reminders: notify every hour until done"),
       kind("timer", "Study timer finished")),
     h("div", { class: "btn-row" },

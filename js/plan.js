@@ -486,8 +486,27 @@
     };
   }
 
+  // How far each of today's study blocks is, from the minutes logged today.
+  // Every way of logging counts (timer, "Did it", "Log other study"), and
+  // several short sessions add up. Blocks of the same subject fill in order:
+  // two 45-min Maths blocks -> the first is done at 45 min, the second at 90.
+  // Returns copies of the blocks with { logged (0..minutes), done }.
+  function studyProgress(data, today, blocks) {
+    const total = {};
+    for (const s of data.studySessions || []) {
+      if (s.date === today) total[s.subjectId] = (total[s.subjectId] || 0) + s.minutes;
+    }
+    const used = {};
+    return blocks.map((b) => {
+      const before = used[b.subjectId] || 0;
+      used[b.subjectId] = before + b.minutes;
+      const logged = Math.max(0, Math.min(b.minutes, (total[b.subjectId] || 0) - before));
+      return Object.assign({}, b, { logged, done: logged >= b.minutes });
+    });
+  }
+
   const api = {
-    planDay, examCountdown, nextExam, studyScores, suggestStudy,
+    planDay, examCountdown, nextExam, studyScores, suggestStudy, studyProgress,
     choreStatus, suggestChores, assessRecovery, weeklyProgress, pickGymFocus, suggestTraining,
     // helpers, exposed for tests and for the Today screen (js/today.js)
     daysBetween, addDays, weekStart, countsFor, targetsFrom,

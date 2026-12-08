@@ -134,6 +134,7 @@ details.more summary { color: var(--blue); font-size: 0.85rem; cursor: pointer; 
 .item:first-of-type { border-top: 0; }
 .item-title { font-weight: 600; }
 .is-done .item-title { color: var(--muted); text-decoration: line-through; }
+.study-progress { color: var(--accent); margin-top: 4px !important; }
 .done-text { color: var(--accent); font-weight: 600; margin-top: 6px !important; }
 .timer { margin-top: 10px; }
 .timer-clock { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; }

@@ -22,7 +22,7 @@ const SY = PlannerSync;
 const NF = PlannerNotify;
 const LS = window.localStorage;
 // Shown at the bottom of Today. Must match CACHE_VERSION in sw.js (a test checks it).
-const APP_VERSION = "21";
+const APP_VERSION = "22";
 
 // Things that only matter while the screen is open (which panel is open, etc.).
 const ui = {
@@ -290,7 +290,6 @@ function renderTraining(plan, data, day) {
 
 function renderStudy(plan, data, day) {
   const timer = T.getTimer(LS);
-  const checked = data.checkoffs[day] || [];
   const logged = T.studyLogged(data, day);
   const minutesToday = logged.todayMinutes;
 
@@ -301,18 +300,21 @@ function renderStudy(plan, data, day) {
       h("button", { type: "button", "data-action": "timer-finish" }, "Finish & log"),
       h("button", { type: "button", class: "secondary", "data-action": "timer-cancel" }, "Cancel")));
 
-  const blocks = plan.study.blocks.map((b) => {
-    const done = checked.includes(b.key);
+  // A block is done once today's minutes for its subject reach its length,
+  // however they were logged (one entry or several short ones).
+  const blocks = L.studyProgress(data, day, plan.study.blocks).map((b) => {
+    const done = b.done;
     const running = timer && timer.blockKey === b.key;
     let action;
     if (done) action = h("p", { class: "done-text" }, "✓ Done");
     else if (running) action = runningRow(timer);
     else action = h("div", { class: "btn-row" },
       h("button", { type: "button", "data-action": "timer-start", "data-key": b.key, disabled: !!timer }, "▶ Start " + b.minutes + " min"),
-      h("button", { type: "button", class: "secondary", "data-action": "study-done", "data-key": b.key }, "Did it, log " + b.minutes));
+      h("button", { type: "button", class: "secondary", "data-action": "study-done", "data-key": b.key }, "Did it, log " + (b.minutes - b.logged)));
     return h("div", { class: "item" + (done ? " is-done" : "") },
       h("div", { class: "item-title" }, b.subjectName),
       h("p", { class: "muted small tight" }, b.reason),
+      !done && b.logged ? h("p", { class: "small tight study-progress" }, b.logged + " of " + b.minutes + " min logged") : null,
       action);
   });
 
@@ -521,10 +523,13 @@ const actions = {
   },
   "study-done": (el) => {
     const day = today();
-    const b = L.planDay(store.get(), day, { lowEnergy: T.isLowEnergy(LS, day) }).study.blocks.find((x) => x.key === el.dataset.key);
-    if (!b) return render();
-    act(b.subjectName + ", " + b.minutes + " min", () => {
-      store.addStudySession({ subjectId: b.subjectId, minutes: b.minutes, date: day });
+    const blocks = L.planDay(store.get(), day, { lowEnergy: T.isLowEnergy(LS, day) }).study.blocks;
+    const b = L.studyProgress(store.get(), day, blocks).find((x) => x.key === el.dataset.key);
+    if (!b || b.done) return render();
+    // Logs only what's still missing for this block (the whole block if nothing yet).
+    const min = b.minutes - b.logged;
+    act(b.subjectName + ", " + min + " min", () => {
+      store.addStudySession({ subjectId: b.subjectId, minutes: min, date: day });
       store.setChecked(day, b.key, true);
     });
   },
