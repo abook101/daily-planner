@@ -10,6 +10,7 @@
   const isNode = typeof module !== "undefined" && module.exports;
   const P = isNode ? require("../js/store.js") : window.PlannerData;
   const N = isNode ? require("../js/notify.js") : window.PlannerNotify;
+  const L = isNode ? require("../js/plan.js") : window.PlannerLogic;
   const fs = isNode ? require("fs") : null;
 
   function fakeStorage() {
@@ -113,11 +114,20 @@
     ok(text.includes("Study:") && text.includes("Chores:"), text);
   });
 
-  test("study nudge: only today, only when nothing is logged yet", () => {
+  test("study nudge: only today, quiet once all of today's blocks are logged", () => {
     const d = P.defaultData();
-    ok(ids(build(d)).includes("study:2026-11-27"));
-    d.studySessions.push({ id: "s1", subjectId: d.subjects[0].id, minutes: 45, date: "2026-11-27" });
-    ok(!ids(build(d)).includes("study:2026-11-27"));
+    const nudge = () => build(d).events.find((e) => e.id === "study:2026-11-27");
+    ok(nudge());
+    const blocks = L.planDay(d, "2026-11-27").study.blocks;
+    // part of the first block: still nudges, with what's left
+    d.studySessions.push({ id: "s1", subjectId: blocks[0].subjectId, minutes: 20, date: "2026-11-27" });
+    ok(nudge().body.includes("25 min to go"), nudge().body);
+    // first block done in two mini-sessions: nudge moves to the second block
+    d.studySessions.push({ id: "s2", subjectId: blocks[0].subjectId, minutes: 25, date: "2026-11-27" });
+    ok(nudge().body.startsWith(blocks[1].subjectName), nudge().body);
+    // second block done in one go: no nudge
+    d.studySessions.push({ id: "s3", subjectId: blocks[1].subjectId, minutes: 50, date: "2026-11-27" });
+    ok(!nudge());
   });
 
   test("a running study timer rings when the block is over", () => {

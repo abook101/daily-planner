@@ -107,6 +107,36 @@
     eq(L.suggestStudy(d, TODAY).blocks, before.blocks);
   });
 
+  test("study progress: one long entry of the block length (or more) marks it done", () => {
+    const blocks = L.suggestStudy(make(), TODAY).blocks;
+    const [a, b] = blocks.map((x) => x.subjectId);
+    const d = make((d) => { d.studySessions.push(study(a, TODAY, 60)); });
+    eq(L.studyProgress(d, TODAY, blocks).map((x) => [x.logged, x.done]), [[45, true], [0, false]]);
+    d.studySessions.push(study(b, TODAY, 45));
+    ok(L.studyProgress(d, TODAY, blocks).every((x) => x.done));
+  });
+
+  test("study progress: several mini-sessions add up; other days and subjects don't count", () => {
+    const blocks = L.suggestStudy(make(), TODAY).blocks;
+    const a = blocks[0].subjectId;
+    const other = make().subjects.map((s) => s.id).find((x) => !blocks.some((b) => b.subjectId === x));
+    const d = make((d) => {
+      d.studySessions.push(study(a, TODAY, 15), study(a, TODAY, 20), study(a, L.addDays(TODAY, -1), 45), study(other, TODAY, 90));
+    });
+    eq(L.studyProgress(d, TODAY, blocks)[0], Object.assign({}, blocks[0], { logged: 35, done: false }));
+    d.studySessions.push(study(a, TODAY, 10));
+    eq(L.studyProgress(d, TODAY, blocks)[0].done, true);
+  });
+
+  test("study progress: two blocks of the same subject fill in order (45 then 90)", () => {
+    const day = "2027-01-19";
+    const blocks = L.suggestStudy(make(), day).blocks;
+    const at = (min) => L.studyProgress(make((d) => { d.studySessions.push(study("maths1", day, min)); }), day, blocks).map((x) => [x.logged, x.done]);
+    eq(at(30), [[30, false], [0, false]]);
+    eq(at(50), [[45, true], [5, false]]);
+    eq(at(90), [[45, true], [45, true]]);
+  });
+
   test("study: closest exam wins near the end even if studied a lot", () => {
     // 5 days before maths, 10 hours of maths in the last 2 weeks, statics untouched.
     const d = make((d) => {

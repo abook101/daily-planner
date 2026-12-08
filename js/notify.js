@@ -17,7 +17,7 @@
 //             time, until the hourly end time (22:00), until you mark them Done.
 //             Reminders with "carry over" come back the next day until Done.
 //   digest    one morning summary: study blocks, chores, reminders and today's training
-//   study     an evening nudge when no study is logged yet today
+//   study     an evening nudge while today's study blocks aren't all logged
 //   timer     when a running study timer reaches its block length
 //   exam      not a notification: the next exam's countdown line on the widget
 //
@@ -189,10 +189,13 @@
       }
       if (config.kinds.study && d === today) {
         const at = localAt(d, config.study);
-        const studied = (data.studySessions || []).some((s) => s.date === d);
-        if (keep(at) && !studied && plan.study.blocks.length) {
-          const b = plan.study.blocks[0];
-          events.push({ id: "study:" + d, kind: "study", title: "Study time", body: b.subjectName + " · " + b.minutes + " min. Start the timer in the planner.", at, notifyAt: at, notify: true });
+        // quiet once every block's minutes are logged; otherwise names the next unfinished block
+        const b = L.studyProgress(data, d, plan.study.blocks).find((x) => !x.done);
+        if (keep(at) && b) {
+          const body = b.logged
+            ? b.subjectName + " · " + (b.minutes - b.logged) + " min to go (" + b.logged + " of " + b.minutes + " done). Start the timer in the planner."
+            : b.subjectName + " · " + b.minutes + " min. Start the timer in the planner.";
+          events.push({ id: "study:" + d, kind: "study", title: "Study time", body, at, notifyAt: at, notify: true });
         }
       }
     }
