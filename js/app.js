@@ -22,7 +22,7 @@ const SY = PlannerSync;
 const NF = PlannerNotify;
 const LS = window.localStorage;
 // Shown at the bottom of Today. Must match CACHE_VERSION in sw.js (a test checks it).
-const APP_VERSION = "17";
+const APP_VERSION = "18";
 
 // Things that only matter while the screen is open (which panel is open, etc.).
 const ui = {
@@ -282,9 +282,9 @@ function renderTraining(plan, data, day) {
       pill("Legs", week.groups.legs, week.targets.legs),
       h("span", { class: "pill" + (week.gymSessions >= week.gymMin ? " met" : "") }, "Gym " + week.gymSessions + "/" + week.gymMin + "–" + week.gymMax),
       pill("Runs", week.runs, 0),
-      pill("Football", week.football, 0),
-      week.sportsHard + week.sportsLight ? pill("Other hard", week.sportsHard, 0) : null,
-      week.sportsHard + week.sportsLight ? pill("Other light", week.sportsLight, 0) : null),
+      week.football ? pill("Football", week.football, 0) : null,
+      week.sportsHard ? pill("Other hard", week.sportsHard, 0) : null,
+      week.sportsLight ? pill("Other light", week.sportsLight, 0) : null),
     h("p", { class: "muted small tight" }, "This week (Mon–Sun). A group counts with 3+ sets."));
 }
 
