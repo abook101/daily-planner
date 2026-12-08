@@ -18,6 +18,7 @@
 //             Reminders with "carry over" come back the next day until Done.
 //   digest    one morning summary: study blocks, chores, reminders and today's training
 //   study     an evening nudge while today's study blocks aren't all logged
+//   chore     an evening ping (18:00 by default) listing the day's chores not done yet
 //   timer     when a running study timer reaches its block length
 //   exam      not a notification: the next exam's countdown line on the widget
 //
@@ -37,10 +38,11 @@
   const L = isNode ? require("./plan.js") : root.PlannerLogic;
 
   const KEYS = {
-    CONFIG: "planner.push",          // { url, key, morning, study, lead, kinds }
+    CONFIG: "planner.push",          // { url, key, morning, study, chores, lead, kinds }
     STATUS: "planner.pushStatus",    // { subscribed, lastTry, lastOk, lastSig, error, count }
   };
   const SW_CACHE = "planner-push-config";   // the service worker reads the address + key from here
+  const SW_EVENTS = "push-events";           // ...and a copy of the events, to name what's due if the Worker can't answer
   const WINDOW_DAYS = 7;
   const WEEKLY_DAYS = 28;                    // weekly reminders: 4 weeks ahead, so they keep ringing if the app isn't opened for a while
   const LATE_MS = 15 * 60000;               // events up to 15 min overdue are still kept (the Worker sends them late)
@@ -48,8 +50,8 @@
   const RESEND_MS = 6 * 3600000;            // upload again after 6 h even if nothing changed
   const RETRY_MS = 60000;                   // after an error, wait a minute before trying again
   const TIMEOUT_MS = 15000;
-  const DEFAULT_KINDS = { reminder: true, digest: true, study: true, timer: true, hourly: true };
-  const DEFAULTS = { morning: "08:00", study: "18:00", lead: 10, hourlyEnd: "22:00" };
+  const DEFAULT_KINDS = { reminder: true, digest: true, study: true, chore: true, timer: true, hourly: true };
+  const DEFAULTS = { morning: "08:00", study: "18:00", chores: "18:00", lead: 10, hourlyEnd: "22:00" };
   const NAG_HOURS = 1, HOLIDAY_NAG_HOURS = 3;  // nags: every hour, every 3 hours on holiday
 
   // ---------- small helpers ----------
@@ -84,6 +86,7 @@
       url: c.url, key: c.key,
       morning: isTime(c.morning) ? c.morning : DEFAULTS.morning,
       study: isTime(c.study) ? c.study : DEFAULTS.study,
+      chores: isTime(c.chores) ? c.chores : DEFAULTS.chores,
       hourlyEnd: isTime(c.hourlyEnd) ? c.hourlyEnd : DEFAULTS.hourlyEnd,
       lead: Number.isInteger(c.lead) && c.lead >= 0 && c.lead <= 120 ? c.lead : DEFAULTS.lead,
       kinds: Object.assign({}, DEFAULT_KINDS, c.kinds || {}),
@@ -99,13 +102,15 @@
     const morning = input.morning || DEFAULTS.morning, study = input.study || DEFAULTS.study;
     if (!isTime(morning)) throw new Error("Morning time must look like 08:00.");
     if (!isTime(study)) throw new Error("Study reminder time must look like 18:00.");
+    const chores = input.chores || DEFAULTS.chores;
+    if (!isTime(chores)) throw new Error("Chores time must look like 18:00.");
     const hourlyEnd = input.hourlyEnd || DEFAULTS.hourlyEnd;
     if (!isTime(hourlyEnd)) throw new Error("\"Hourly until\" must look like 22:00.");
     const lead = input.lead === "" || input.lead === undefined || input.lead === null ? DEFAULTS.lead : Number(input.lead);
     if (!Number.isInteger(lead) || lead < 0 || lead > 120) throw new Error("\"Minutes before\" must be a whole number from 0 to 120.");
     const kinds = Object.assign({}, DEFAULT_KINDS, input.kinds || {});
     const prev = getConfig(storage);
-    storage.setItem(KEYS.CONFIG, JSON.stringify({ url, key, morning, study, hourlyEnd, lead, kinds }));
+    storage.setItem(KEYS.CONFIG, JSON.stringify({ url, key, morning, study, chores, hourlyEnd, lead, kinds }));
     // A different Worker (or key) means the phone must subscribe again.
     if (!prev || prev.url !== url || prev.key !== key) storage.removeItem(KEYS.STATUS);
     return getConfig(storage);
@@ -185,6 +190,14 @@
           if (rems.length) parts.push(rems.length + " reminder" + (rems.length === 1 ? "" : "s"));
           if (d === today && !holiday(d) && plan.training && plan.training.label) parts.push(plan.training.label);
           if (parts.length) events.push({ id: "digest:" + d, kind: "digest", title: d === today ? "Today's plan" : "Your plan for today", body: parts.join(" · "), at, notifyAt: at, notify: true });
+        }
+      }
+      // evening chore ping: the chores still not done that day (none on holiday days: the plan has none)
+      if (config.kinds.chore) {
+        const at = localAt(d, config.chores || DEFAULTS.chores);
+        const open = plan.chores.chores.filter((c) => !c.done).map((c) => c.name);
+        if (keep(at) && open.length) {
+          events.push({ id: "chore:" + d, kind: "chore", title: "Chores due", body: "Chores: " + list(open), at, notifyAt: at, notify: true, widget: false });
         }
       }
       if (config.kinds.study && d === today) {
@@ -293,13 +306,25 @@
   }
 
   // Uploads the current events (only when they changed, or every 6 hours). Never throws.
-  async function syncEvents({ data, storage, fetchFn, nowMs, timer, lowEnergy, force }) {
+  // A copy of the events for the service worker, so a notification can still say what's due
+  // when the Worker can't be reached. Never throws.
+  async function saveEventsForServiceWorker(cachesApi, events) {
+    if (!cachesApi) return;
+    try {
+      const cache = await cachesApi.open(SW_CACHE);
+      const slim = events.map(({ id, title, body, notifyAt, notify }) => ({ id, title, body, notifyAt, notify }));
+      await cache.put(SW_EVENTS, new Response(JSON.stringify({ events: slim })));
+    } catch (e) { /* the Worker's text still works without it */ }
+  }
+
+  async function syncEvents({ data, storage, fetchFn, nowMs, timer, lowEnergy, force, caches }) {
     const config = getConfig(storage);
     if (!config) return { ok: false, skipped: true, message: "Notifications aren't set up." };
     const st = getStatus(storage);
     if (!st.subscribed) return { ok: false, skipped: true, message: "Turn notifications on first." };
     if (st.error && st.lastTry && nowMs - st.lastTry < RETRY_MS && !force) return { ok: false, skipped: true, message: st.error };
     const payload = buildEvents(data, { nowMs, config, timer, lowEnergy });
+    await saveEventsForServiceWorker(caches, payload.events);
     const sig = JSON.stringify(payload);
     if (!force && st.lastSig === sig && st.lastOk && nowMs - st.lastOk < RESEND_MS) return { ok: true, skipped: true, message: "Already up to date.", count: payload.events.length };
     st.lastTry = nowMs;
@@ -388,7 +413,7 @@
   }
 
   const api_ = {
-    KEYS, SW_CACHE, WINDOW_DAYS, DEFAULTS, DEFAULT_KINDS,
+    KEYS, SW_CACHE, SW_EVENTS, WINDOW_DAYS, DEFAULTS, DEFAULT_KINDS,
     normalizeUrl, getConfig, setConfig, clearConfig, getStatus, buildEvents,
     api, enablePush, syncEvents, statusLine, widgetScript, shareWithServiceWorker,
   };

@@ -31,12 +31,20 @@ Each can be switched off in Settings > Notifications & widget.
 | Carry over | Reminders with "Carry over" on that you didn't mark Done come back the next day (with their notifications and nags) until Done or deleted. |
 | Morning plan | At the morning time (08:00): study subjects, chores, reminders, training |
 | Study nudge | At 18:00, only if you haven't logged study today |
+| Chores | At "Chores at" (18:00): the day's chores you haven't ticked off yet |
 | Study timer | When a running timer reaches its block length |
 | Exam | Not a notification: the next exam's days-left line on the widget |
 
 Tapping **Done** in the app stops that reminder's notifications within a few seconds (the app tells
 the Worker). If the phone has no internet at that moment, a nag or two can still arrive.
 The widget also lists today's open all-day reminders under the countdown ("TODAY").
+
+**What a notification says (version 23):** one thing due shows as e.g. "Reminder: Buy milk",
+"Study block due" or "Chores due". Several things due at the same time come as one notification,
+e.g. "Reminder, study block and chores due", with one line each. If the phone can't reach the
+Worker when it rings, it uses the app's own copy of your events (saved on every upload) to name
+what came due, so the plain "Something is due" note only shows when even that copy is empty.
+Wording rules: `js/notify-text.js`.
 
 The app uploads the next 7 days whenever something changes (and at least every 6 hours it's
 open). Events already uploaded still ring if you don't open the app for days. The morning
