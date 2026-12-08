@@ -28,11 +28,13 @@ function notifyCard() {
       sField("Study at", sInput("push__study", c ? c.study : NF.DEFAULTS.study, { placeholder: "18:00" })),
       sField("Min before", sNum("push__lead", c ? c.lead : NF.DEFAULTS.lead))),
     h("div", { class: "field-row" },
+      sField("Chores at", sInput("push__chores", c ? c.chores : NF.DEFAULTS.chores, { placeholder: "18:00" })),
       sField("Hourly until", sInput("push__hourlyEnd", c ? c.hourlyEnd : NF.DEFAULTS.hourlyEnd, { placeholder: "22:00" }))),
     h("div", { class: "panel" },
       kind("reminder", "Reminders (at their time; no time = morning plan time)"),
       kind("digest", "Morning plan (study, chores, reminders, training)"),
       kind("study", "Study nudge until today's study blocks are done"),
+      kind("chore", "Evening chore ping: chores not done yet"),
       kind("hourly", "All-day reminders: notify every hour until done"),
       kind("timer", "Study timer finished")),
     h("div", { class: "btn-row" },
@@ -52,9 +54,9 @@ const pushEnv = () => ({
 const notifyActions = {
   "push-save": async () => {
     const kinds = {};
-    for (const k of ["reminder", "digest", "study", "timer", "hourly"]) kinds[k] = checkedVal("push__k-" + k);
+    for (const k of ["reminder", "digest", "study", "chore", "timer", "hourly"]) kinds[k] = checkedVal("push__k-" + k);
     try {
-      NF.setConfig(LS, { url: val("push__url"), key: val("push__key"), morning: val("push__morning"), study: val("push__study"), hourlyEnd: val("push__hourlyEnd"), lead: val("push__lead"), kinds });
+      NF.setConfig(LS, { url: val("push__url"), key: val("push__key"), morning: val("push__morning"), study: val("push__study"), chores: val("push__chores"), hourlyEnd: val("push__hourlyEnd"), lead: val("push__lead"), kinds });
     } catch (err) { return formMsg("push", err.message, true); }
     ui.justSaved = "push";
     render();
@@ -63,7 +65,7 @@ const notifyActions = {
     if (!on.ok) { render(); return formMsg("push", on.message, true); }
     const up = await NF.syncEvents({
       data: store.get(), storage: LS, fetchFn: pushEnv().fetchFn, nowMs: Date.now(),
-      timer: T.getTimer(LS), lowEnergy: (d) => T.isLowEnergy(LS, d), force: true,
+      timer: T.getTimer(LS), lowEnergy: (d) => T.isLowEnergy(LS, d), force: true, caches: window.caches,
     });
     ui.justSaved = "push";
     render();

@@ -1,6 +1,7 @@
 // Service worker: saves the app's files on the phone so it opens without internet.
 // IMPORTANT: when you change any file, bump CACHE_VERSION so phones get the new copy.
-const CACHE_VERSION = "planner-v22";
+const CACHE_VERSION = "planner-v23";
+importScripts("js/notify-text.js");   // the words on notifications (self.PlannerNotifyText)
 
 const FILES = [
   "./",
@@ -13,6 +14,7 @@ const FILES = [
   "js/settings.js",
   "js/reminders.js",
   "js/notify.js",
+  "js/notify-text.js",
   "js/notify-ui.js",
   "js/app.js",
   "manifest.webmanifest",
@@ -71,24 +73,32 @@ async function networkFirst(req) {
 // ---------- Notifications ----------
 // The push "ring" from the Worker carries no text. We ask the Worker what to show
 // (address + key were saved in this cache by the app), then show it. iPhone insists
-// that every ring shows something, so if the Worker can't be reached we show a plain note.
+// that every ring shows something, so if the Worker can't be reached (or has nothing
+// left) we use the app's own copy of the upcoming events to name what just came due.
+// The wording (one notification naming reminder / study block / chores) is in js/notify-text.js.
 self.addEventListener("push", (event) => {
   event.waitUntil(showPending());
 });
 
 async function showPending() {
-  let items = [];
+  const NT = self.PlannerNotifyText;
+  let items = [], cache = null;
   try {
-    const cache = await caches.open("planner-push-config");
+    cache = await caches.open("planner-push-config");
     const saved = await cache.match("push-config");
     const cfg = saved ? await saved.json() : null;
     if (cfg) {
       const res = await fetch(cfg.url + "/pending", { headers: { Authorization: "Bearer " + cfg.key }, cache: "no-store" });
       if (res.ok) items = (await res.json()).items || [];
     }
-  } catch (e) { /* fall through to the plain note */ }
-  if (!items.length) items = [{ title: "Daily Planner", body: "Something is due. Open the planner.", tag: "planner-generic" }];
-  await Promise.all(items.map((i) => self.registration.showNotification(i.title, {
+  } catch (e) { /* fall through to the app's own copy */ }
+  if (!items.length) {
+    try {
+      const copy = cache && await cache.match("push-events");
+      if (copy) items = NT.dueFromSaved(await copy.json(), Date.now());
+    } catch (e) { /* fall through to the plain note */ }
+  }
+  await Promise.all(NT.describe(items).map((i) => self.registration.showNotification(i.title, {
     body: i.body, tag: i.tag || undefined, icon: "icons/icon-192.png", data: { url: "./" },
   })));
 }

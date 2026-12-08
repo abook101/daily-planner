@@ -22,7 +22,7 @@ const SY = PlannerSync;
 const NF = PlannerNotify;
 const LS = window.localStorage;
 // Shown at the bottom of Today. Must match CACHE_VERSION in sw.js (a test checks it).
-const APP_VERSION = "22";
+const APP_VERSION = "23";
 
 // Things that only matter while the screen is open (which panel is open, etc.).
 const ui = {
@@ -595,7 +595,7 @@ async function pushNow() {
   const before = NF.statusLine(LS, Date.now());
   const r = await NF.syncEvents({
     data: store.get(), storage: LS, fetchFn: (u, o) => window.fetch(u, o), nowMs: Date.now(),
-    timer: T.getTimer(LS), lowEnergy: (d) => T.isLowEnergy(LS, d),
+    timer: T.getTimer(LS), lowEnergy: (d) => T.isLowEnergy(LS, d), caches: window.caches,
   });
   // Only redraw Settings when the status line changed (so typing isn't disturbed).
   if (!r.skipped && isSettingsView() && NF.statusLine(LS, Date.now()) !== before && !document.activeElement.closest("#settings-main")) render();

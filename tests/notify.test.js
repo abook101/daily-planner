@@ -10,6 +10,7 @@
   const isNode = typeof module !== "undefined" && module.exports;
   const P = isNode ? require("../js/store.js") : window.PlannerData;
   const N = isNode ? require("../js/notify.js") : window.PlannerNotify;
+  const NT = isNode ? require("../js/notify-text.js") : window.PlannerNotifyText;
   const L = isNode ? require("../js/plan.js") : window.PlannerLogic;
   const fs = isNode ? require("fs") : null;
 
@@ -56,7 +57,7 @@
     const c = N.setConfig(st, { url: "  daily-planner-push.me.workers.dev/ ", key: CFG.key });
     eq(c.url, "https://daily-planner-push.me.workers.dev");
     eq([c.morning, c.study, c.lead], ["08:00", "18:00", 10]);
-    eq(c.kinds, { reminder: true, digest: true, study: true, timer: true, hourly: true });
+    eq(c.kinds, { reminder: true, digest: true, study: true, chore: true, timer: true, hourly: true });
     eq(c.hourlyEnd, "22:00");
   });
 
@@ -112,6 +113,80 @@
     ok(ids(early).includes("digest:2026-11-27"));
     const text = early.events.find((e) => e.id === "digest:2026-11-27").body;
     ok(text.includes("Study:") && text.includes("Chores:"), text);
+  });
+
+  test("chore ping: at the chores time, lists today's chores not done yet, not on the widget", () => {
+    const d = P.defaultData();
+    const c = cfg({ chore: true }); c.chores = "18:00";
+    const ping = (data) => N.buildEvents(data, { nowMs: NOW, config: c }).events.find((e) => e.id === "chore:2026-11-27");
+    const open = L.planDay(d, "2026-11-27").chores.chores.filter((x) => !x.done).map((x) => x.name);
+    ok(open.length > 0, "the default data has chores due");
+    const e = ping(d);
+    ok(e, "rings today");
+    eq([e.at, e.title, e.body, e.widget], [at("2026-11-27", "18:00"), "Chores due", "Chores: " + open.join(", "), false]);
+    ok(N.buildEvents(d, { nowMs: NOW, config: c }).events.some((x) => x.id === "chore:2026-11-28"), "tomorrow's too");
+    const done = P.defaultData();
+    for (const ch of done.chores) ch.lastDone = "2026-11-27";
+    ok(!ping(done), "quiet once every chore is done");
+    ok(!N.buildEvents(d, { nowMs: NOW, config: cfg({ chore: false }) }).events.some((x) => x.kind === "chore"), "switch off");
+    ok(!N.buildEvents(d, { nowMs: at("2026-11-27", "18:30"), config: c }).events.some((x) => x.id === "chore:2026-11-27"), "gone after its time");
+  });
+
+  test("settings: chores time defaults to 18:00 and must be a time", () => {
+    const st = fakeStorage();
+    eq(N.setConfig(st, { url: CFG.url, key: CFG.key }).chores, "18:00");
+    eq(N.setConfig(st, { url: CFG.url, key: CFG.key, chores: "19:30" }).chores, "19:30");
+    throws(() => N.setConfig(st, { url: CFG.url, key: CFG.key, chores: "7pm" }), "Chores time");
+  });
+
+  // ----- the words on a notification (js/notify-text.js) -----
+  test("notification text: one item says what it is", () => {
+    eq(NT.describe([{ title: "Buy milk", body: "Rewe", tag: "rem:r1:2026-11-27@1" }]), [{ title: "Reminder: Buy milk", body: "Rewe", tag: "rem:r1:2026-11-27@1" }]);
+    eq(NT.describe([{ title: "Bins", body: "Still open.", tag: "nag:r2:2026-11-27:1@1" }])[0].title, "Reminder: Bins");
+    eq(NT.describe([{ title: "Study time", body: "Maths · 45 min. Start the timer in the planner.", tag: "study:2026-11-27@1" }])[0].title, "Study block due");
+    eq(NT.describe([{ title: "Chores due", body: "Chores: Hoovering", tag: "chore:2026-11-27@1" }])[0].title, "Chores due");
+    eq(NT.describe([{ title: "Daily Planner", body: "Test: notifications work.", tag: "test@5" }])[0].title, "Daily Planner");
+  });
+
+  test("notification text: several at once become one notification naming each kind", () => {
+    const r = NT.describe([
+      { title: "Chores due", body: "Chores: Hoovering, Laundry", tag: "chore:2026-11-27@9" },
+      { title: "Study time", body: "Maths · 45 min. Start the timer in the planner.", tag: "study:2026-11-27@9" },
+      { title: "Buy milk", body: "", tag: "rem:a:2026-11-27@9" },
+    ]);
+    eq(r.length, 1);
+    eq(r[0].title, "Reminder, study block and chores due");
+    eq(r[0].body, "Reminder: Buy milk\nStudy: Maths · 45 min\nChores: Hoovering, Laundry");
+    const two = NT.describe([{ title: "A", tag: "rem:a@1" }, { title: "B", tag: "nag:b:1@1" }]);
+    eq([two[0].title, two[0].body], ["2 reminders due", "Reminder: A\nReminder: B (still open)"]);
+  });
+
+  test("notification text: nothing at all -> the plain note", () => {
+    eq(NT.describe([])[0].body, "Something is due. Open the planner.");
+  });
+
+  test("notification text: the app's copy names what came due in the last 15 minutes, with the Worker's tags", () => {
+    const saved = { events: [
+      { id: "study:2026-11-27", title: "Study time", body: "Maths", notifyAt: 1000, notify: true },
+      { id: "chore:2026-11-27", title: "Chores due", body: "Chores: Mopping", notifyAt: 1000, notify: true },
+      { id: "old", title: "Old", notifyAt: 1000 - 16 * 60000, notify: true },
+      { id: "later", title: "Later", notifyAt: 5000, notify: true },
+      { id: "off", title: "Off", notifyAt: 1000, notify: false },
+    ] };
+    const items = NT.dueFromSaved(saved, 2000);
+    eq(items.map((i) => i.tag), ["study:2026-11-27@1000", "chore:2026-11-27@1000"]);
+    eq(NT.describe(items)[0].title, "Study block and chores due");
+    eq(NT.dueFromSaved(null, 2000), []);
+  });
+
+  test("upload also leaves a copy of the events for the service worker", async () => {
+    const st = subscribedStorage(), f = fakeFetch({ "/events": { body: { ok: true } } });
+    const store = {};
+    const cachesApi = { open: async (name) => ({ put: async (k, v) => { store[name + "/" + k] = JSON.parse(await v.text()); } }) };
+    await N.syncEvents({ data: P.defaultData(), storage: st, fetchFn: f, nowMs: NOW, caches: cachesApi });
+    const copy = store[N.SW_CACHE + "/" + N.SW_EVENTS];
+    ok(copy && copy.events.length > 0);
+    ok(copy.events.every((e) => typeof e.id === "string" && Number.isFinite(e.notifyAt)));
   });
 
   test("study nudge: only today, quiet once all of today's blocks are logged", () => {
@@ -427,6 +502,7 @@
     test("the service worker shows notifications and lists the new file", () => {
       const sw = fs.readFileSync(root + "/sw.js", "utf8");
       ok(sw.includes('addEventListener("push"') && sw.includes('"js/notify.js"') && sw.includes('"js/notify-ui.js"'));
+      ok(sw.includes('"js/notify-text.js"') && sw.includes('importScripts("js/notify-text.js")'), "sw loads and stores the notification words");
       ok(fs.readFileSync(root + "/index.html", "utf8").includes('src="js/notify.js"'));
     });
   }
