@@ -22,7 +22,7 @@ const SY = PlannerSync;
 const NF = PlannerNotify;
 const LS = window.localStorage;
 // Shown at the bottom of Today. Must match CACHE_VERSION in sw.js (a test checks it).
-const APP_VERSION = "20";
+const APP_VERSION = "21";
 
 // Things that only matter while the screen is open (which panel is open, etc.).
 const ui = {
@@ -141,7 +141,7 @@ function renderHeader(plan) {
 function syncFooter() {
   if (!SY.getConfig(LS)) {
     return h("p", { class: "muted small tight" }, "Whoop numbers can come from your laptop automatically: ",
-      h("button", { type: "button", class: "link inline", "data-action": "open-settings" }, "set up in Settings"), ".");
+      h("button", { type: "button", class: "link inline", "data-action": "open-settings", "data-section": "sync" }, "set up in Settings"), ".");
   }
   const st = SY.statusLine(LS, Date.now());
   return h("div", { class: "sync-line" + (st.ok ? "" : " bad") },

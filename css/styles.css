@@ -180,6 +180,14 @@ body.in-reminders #today-header, body.in-reminders #app, body.in-reminders .bott
 #settings-view .top p, #reminders-view .top p { margin: 4px 0 0; font-size: 0.85rem; }
 /* minmax(0, 1fr): long content can never make a card wider than the screen */
 #settings-main, #reminders-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+/* foldable settings groups */
+details.fold > summary { display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; list-style: none; -webkit-tap-highlight-color: transparent; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary h2 { margin: 0; flex: 1; min-width: 0; }
+details.fold > summary .badge.on { background: #14532d; color: var(--accent); }
+.chevron { flex: 0 0 auto; width: 10px; height: 10px; margin: 0 4px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(-45deg); transition: transform .2s; }
+details.fold[open] > summary .chevron { transform: rotate(45deg); }
+.fold-body { margin-top: 6px; }
 button.back { padding: 8px 0; font-size: 1rem; margin-bottom: 4px; }
 button.danger { background: none; color: var(--red); border: 1px solid #7f1d1d; }
 .set-item .field-row { align-items: flex-end; }

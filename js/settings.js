@@ -94,10 +94,10 @@ function renderSettings() {
   }
   const subjects = data.subjects.slice().sort((a, b) => (a.examDate || "9999").localeCompare(b.examDate || "9999"));
 
-  fill("settings-main",
-    holidayCard(data),
-
-    h("section", { class: "card" },
+  // Order: what you plan (subjects, study, chores, training), then holiday
+  // mode, then the phone and laptop connections. Each group starts folded.
+  const cards = {};
+  cards.subjects = h("section", { class: "card" },
       h("h2", {}, "Subjects and exams"),
       h("p", { class: "muted small tight" }, "Leave the date empty if it isn't known yet. Tick \"Date is final\" once it's confirmed (the ~ on Today goes away)."),
       subjects.map((s) => subjectRow(s, usage[s.id] || { sessions: 0, minutes: 0 })),
@@ -108,9 +108,9 @@ function renderSettings() {
             sField("Exam date", sDate("new-subj__date", null), "grow"),
             h("label", { class: "check-label" }, sCheck("new-subj__conf", false), h("span", {}, "Date is final"))),
           h("button", { type: "button", class: "wide", "data-action": "set-subject-add" }, "Add subject"),
-          msgLine("new-subj")))),
+          msgLine("new-subj"))));
 
-    h("section", { class: "card" },
+  cards.chores = h("section", { class: "card" },
       h("h2", {}, "Chores"),
       h("p", { class: "muted small tight" }, "\"Every 5 to 7 days\": due after 5, overdue after 7. 1 to 1 = daily. Set \"Last done\" if you did it without logging."),
       data.chores.map(choreRow),
@@ -122,10 +122,10 @@ function renderSettings() {
             sField("to (days)", sNum("new-chore__max", "", "e.g. 10")),
             sField("Last done", sDate("new-chore__last", null), "grow")),
           h("button", { type: "button", class: "wide", "data-action": "set-chore-add" }, "Add chore"),
-          msgLine("new-chore")))),
+          msgLine("new-chore"))));
 
-    h("section", { class: "card" },
-      h("h2", {}, "Training targets (per week, Mon–Sun)"),
+  cards.training = h("section", { class: "card" },
+      h("h2", {}, "Training targets"),
       h("div", { class: "field-row" },
         sField("Gym sessions, min", sNum("tgt__gymMin", st.gymMin)),
         sField("Gym sessions, max", sNum("tgt__gymMax", st.gymMax))),
@@ -135,26 +135,52 @@ function renderSettings() {
         sField("Legs", sNum("tgt__legs", st.legs))),
       h("div", { class: "field-row" },
         sField("Runs (football and other sports count)", sNum("tgt__runs", st.runs))),
-      h("p", { class: "muted small tight" }, "One gym session can cover several groups (e.g. upper body = Push + Pull). Defaults: gym 3–4, Push 2, Pull 2, Legs 1, runs 2."),
+      h("p", { class: "muted small tight" }, "Per week, Monday to Sunday. One gym session can cover several groups (e.g. upper body = Push + Pull). Defaults: gym 3–4, Push 2, Pull 2, Legs 1, runs 2."),
       h("button", { type: "button", class: "wide", "data-action": "set-targets-save" }, "Save training targets"),
-      msgLine("tgt")),
+      msgLine("tgt"));
 
-    h("section", { class: "card" },
+  cards.study = h("section", { class: "card" },
       h("h2", {}, "Study"),
       h("div", { class: "field-row" },
         sField("Study block length (minutes)", sNum("study__blockMin", st.studyBlockMin))),
       h("p", { class: "muted small tight" }, "Used for the timer and \"Did it, log\" buttons from now on. Already logged sessions keep their minutes. Default 45."),
       h("button", { type: "button", class: "wide", "data-action": "set-study-save" }, "Save study block"),
-      msgLine("study")),
+      msgLine("study"));
 
-    syncCard(),
-    notifyCard());
+  const holiday = PlannerData.currentHoliday(data.holidays, today());
+  fill("settings-main",
+    foldCard("subjects", cards.subjects),
+    foldCard("study", cards.study),
+    foldCard("chores", cards.chores),
+    foldCard("training", cards.training),
+    foldCard("holiday", holidayCard(data), holiday ? (holiday.start > today() ? "Planned" : "On") : null),
+    foldCard("notify", notifyCard(), NF.getConfig(LS) ? "On" : null),
+    foldCard("sync", syncCard(), SY.getConfig(LS) ? "On" : null));
 
   for (const [id, v] of Object.entries(keep)) {
     const el = document.getElementById(id);
     if (!el) continue;
     if (el.type === "checkbox") el.checked = v; else el.value = v;
   }
+}
+
+// Turns a settings card into a foldable group: the title row (with an arrow
+// and an optional "On" badge) opens and closes it. Open groups stay open
+// when the screen redraws after a save; all start folded when Settings opens.
+const SET_FOLD = "set-sec-";
+function foldCard(name, section, badge) {
+  const title = section.querySelector("h2");
+  title.remove();
+  const key = SET_FOLD + name;
+  const d = h("details", { class: "fold", open: !!ui.open[key] },
+    h("summary", {},
+      title,
+      badge ? h("span", { class: "badge on" }, badge) : null,
+      h("span", { class: "chevron", "aria-hidden": "true" })),
+    h("div", { class: "fold-body" }, ...Array.from(section.childNodes)));
+  d.addEventListener("toggle", () => { ui.open[key] = d.open; });
+  section.appendChild(d);
+  return section;
 }
 
 // ---------- holiday mode ----------
@@ -240,7 +266,11 @@ function saveSetting(formKey, label, fn) {
 }
 
 const settingsActions = {
-  "open-settings": () => { location.hash = "settings"; },
+  "open-settings": (el) => {
+    for (const k of Object.keys(ui.open)) if (k.startsWith(SET_FOLD)) delete ui.open[k];
+    if (el && el.dataset.section) ui.open[SET_FOLD + el.dataset.section] = true;
+    location.hash = "settings";
+  },
   "close-settings": () => { history.replaceState(null, "", location.pathname + location.search); render(); window.scrollTo(0, 0); },
 
   "set-subject-save": (el) => {
