@@ -11,7 +11,7 @@ const isStandaloneApp = () =>
 
 function notifyCard() {
   const c = NF.getConfig(LS);
-  const kind = (k, label) => h("label", { class: "check-label" }, sCheck("push__k-" + k, c ? c.kinds[k] : true), h("span", {}, label));
+  const kind = (k, label) => h("label", { class: "check-label wrap" }, sCheck("push__k-" + k, c ? c.kinds[k] : true), h("span", {}, label));
   return h("section", { class: "card" },
     h("h2", {}, "Notifications & widget"),
     h("p", { class: "muted small tight" },

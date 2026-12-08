@@ -175,14 +175,15 @@ body.in-settings #today-header, body.in-settings #app, body.in-settings .bottom,
 body.in-reminders #today-header, body.in-reminders #app, body.in-reminders .bottom { display: none; }
 #settings-view, #reminders-view { max-width: 560px; margin: 0 auto; }
 #settings-view .top p, #reminders-view .top p { margin: 4px 0 0; font-size: 0.85rem; }
-#settings-main, #reminders-main { display: grid; gap: 12px; }
+/* minmax(0, 1fr): long content can never make a card wider than the screen */
+#settings-main, #reminders-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 button.back { padding: 8px 0; font-size: 1rem; margin-bottom: 4px; }
 button.danger { background: none; color: var(--red); border: 1px solid #7f1d1d; }
 .set-item .field-row { align-items: flex-end; }
 .set-item > .field { margin-top: 0; }
 input[type="date"] { -webkit-appearance: none; appearance: none; text-align: left; color-scheme: dark; }
 .check-label { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: 0.85rem; color: var(--text); white-space: nowrap; }
-.check-label input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
+.check-label input { flex: 0 0 auto; width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }
 .form-msg { font-size: 0.85rem; margin-top: 6px !important; color: var(--accent); }
 .form-msg:empty { display: none; }
 .form-msg.error { color: var(--red); }
