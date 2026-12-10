@@ -19,6 +19,6 @@ Two ways to run them:
 
 - **Browser:** run `python -m http.server 8000` in the project folder, then open
   http://localhost:8000/tests/ (runs all six files)
-- **Node** (only if installed): `node tests/data.test.js`, `node tests/plan.test.js`, `node tests/today.test.js`, `node tests/settings.test.js`, `node tests/sync.test.js` and `node tests/reminders.test.js` (and the others)
+- **Node** (only if installed): `node tests/data.test.js`, `node tests/plan.test.js`, `node tests/today.test.js`, `node tests/settings.test.js`, `node tests/sync.test.js` and `node tests/reminders.test.js` 
 
 The tests use a fake in-memory storage, so they never touch your real planner data.

@@ -23,7 +23,7 @@ const NF = PlannerNotify;
 const CAL = PlannerCalendar;
 const LS = window.localStorage;
 // Shown at the bottom of Today. Must match CACHE_VERSION in sw.js (a test checks it).
-const APP_VERSION = "24";
+const APP_VERSION = "25";
 
 // Things that only matter while the screen is open (which panel is open, etc.).
 const ui = {
@@ -32,6 +32,7 @@ const ui = {
   gymSets: {},           // sets typed in the gym form (kept while chips change)
   sport: { name: "", min: "", zone: null }, // the "other sport" form (kept while the zone chips change)
   editMetrics: false,
+  openMetrics: false,    // the empty "Morning metrics" card is expanded for typing
   open: {},              // which <details> sections are expanded
   justSaved: null,       // Settings: the form just saved (its fields are redrawn from the data)
   syncing: false,        // a laptop sync is running right now
@@ -121,7 +122,8 @@ function renderHeader(plan, kind) {
   document.getElementById("today-date").textContent = CAL.longDate(day);
   const isToday = kind === "today";
   document.getElementById("low-energy").checked = plan.lowEnergy;
-  document.querySelector("label.switch").hidden = !isToday;
+  document.getElementById("low-energy-label").hidden = !isToday;
+  document.getElementById("low-energy-label").classList.toggle("on", plan.lowEnergy);
   document.getElementById("low-energy-banner").hidden = !plan.lowEnergy;
   const hb = document.getElementById("holiday-banner");
   hb.hidden = !plan.holiday;
@@ -134,7 +136,7 @@ function renderHeader(plan, kind) {
   nav.hidden = false;
   fill("day-nav",
     h("button", { type: "button", class: "secondary", "data-action": "day-prev", "aria-label": "Previous day" }, "‹"),
-    h("button", { type: "button", class: "secondary day-pick", "data-action": "open-calendar" }, "📅 " + CAL.relativeLabel(day, today()) + (isToday ? "" : ", " + shortDay(day))),
+    h("button", { type: "button", class: "secondary day-pick", "data-action": "open-calendar" }, CAL.relativeLabel(day, today()) + (isToday ? "" : ", " + shortDay(day))),
     h("button", { type: "button", class: "secondary", "data-action": "day-next", "aria-label": "Next day" }, "›"),
     isToday ? null : h("button", { type: "button", "data-action": "day-today" }, "Today"));
   const note = document.getElementById("day-banner");
@@ -143,7 +145,8 @@ function renderHeader(plan, kind) {
     ? "An earlier day. Add what you forgot to log or remove a mistake: today's plan and chore due dates follow."
     : "A preview: a best guess from what's logged so far. It changes as you log things.";
 
-  const chips = plan.exams.filter((e) => e.daysLeft === null || e.daysLeft >= 0).map((e) => {
+  const upcoming = plan.exams.filter((e) => e.daysLeft === null || e.daysLeft >= 0);
+  const chips = upcoming.map((e) => {
     const cls = e.daysLeft === null ? "" : e.daysLeft <= 7 ? " urgent" : e.daysLeft <= 21 ? " soon" : "";
     const big = e.daysLeft === null ? "?" : e.daysLeft === 0 ? "Today" : e.daysLeft + "d";
     const when = e.examDate ? new Date(e.examDate + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" }) : "no date";
@@ -152,7 +155,11 @@ function renderHeader(plan, kind) {
       h("span", { class: "exam-name" }, T.shortName(e.subjectId, e.name)),
       h("span", { class: "exam-date" }, when + (e.confirmed ? "" : " ~")));
   });
-  fill("exam-strip", chips.length ? chips : h("p", { class: "muted small" }, "No upcoming exams."));
+  // One quiet line; the full list opens on tap.
+  const next = upcoming.find((e) => e.daysLeft !== null);
+  fill("exam-strip", upcoming.length
+    ? details("exams", next ? "Next exam: " + T.shortName(next.subjectId, next.name) + " · " + (next.daysLeft === 0 ? "today" : next.daysLeft + (next.daysLeft === 1 ? " day" : " days")) : "Exams", h("div", { class: "exam-strip" }, chips))
+    : h("p", { class: "muted small" }, "No upcoming exams."));
 
   const u = T.getUndo(LS, Date.now());
   const pill = document.getElementById("undo-pill");
@@ -196,6 +203,8 @@ function noMetricsNote(data, day) {
     h("p", { class: "muted small tight" }, "Last from Whoop: " + when + " · " + parts.join(" · ")));
 }
 
+const st_ok = () => !SY.getConfig(LS) || SY.statusLine(LS, Date.now()).ok;
+
 function renderMetrics(data, day) {
   const m = data.metrics[day] || null;
   const badge = m ? h("span", { class: "badge " + (m.source === "whoop" ? "whoop" : "") }, m.source === "whoop" ? "From Whoop" : "Typed in") : null;
@@ -217,18 +226,24 @@ function renderMetrics(data, day) {
       day === today() ? syncFooter() : null);
     return;
   }
+  if (!m && !ui.editMetrics && !ui.openMetrics) {
+    fill("card-metrics", h("div", { class: "card-head" }, h("h2", {}, "Morning metrics"),
+      h("button", { type: "button", class: "link", "data-action": "metrics-open" }, "+ Add")),
+      h("p", { class: "muted small tight" }, day === today() ? "Not scored yet. Fills in from Whoop on its own." : "No numbers for this day."),
+      day === today() && !st_ok() ? syncFooter() : null);
+    return;
+  }
   const input = (id, label, value, ph) => h("label", { class: "field" }, h("span", {}, label),
     h("input", { id, type: "text", inputmode: "decimal", autocomplete: "off", placeholder: ph, value: value === null || value === undefined ? "" : String(value) }));
   fill("card-metrics", head,
-    m ? null : noMetricsNote(data, day),
     h("div", { class: "field-row" },
       input("m-recovery", "Recovery %", m && m.recovery, "e.g. 72"),
       input("m-hrv", "HRV (ms)", m && m.hrv, "e.g. 64"),
       input("m-rhr", "Resting HR", m && m.rhr, "e.g. 52")),
     h("div", { class: "btn-row" },
       h("button", { type: "button", "data-action": "metrics-save" }, "Save"),
-      m ? h("button", { type: "button", class: "secondary", "data-action": "metrics-cancel" }, "Cancel") : null),
-    m || day !== today() ? null : syncFooter());
+      h("button", { type: "button", class: "secondary", "data-action": "metrics-cancel" }, "Cancel")),
+    null);
 }
 
 function renderTraining(plan, data, day, kind) {
@@ -305,9 +320,8 @@ function renderTraining(plan, data, day, kind) {
       h("span", {}, "✓ " + describe(t)),
       h("button", { type: "button", class: "link danger-link", "data-action": "training-remove", "data-id": t.id,
         "aria-label": "Remove " + describe(t) }, "Remove")))) : null,
-    future ? null : h("div", { class: "btn-row tabs" }, tab("gym", "+ Gym"), tab("run", "+ Run"), tab("football", "+ Football"), tab("sport", "+ Other sport")),
-    future ? null : panel,
-    future ? null : h("div", { class: "pills" },
+    future ? null : details("log-training", "+ Log a workout", h("div", { class: "btn-row tabs" }, tab("gym", "Gym"), tab("run", "Run"), tab("football", "Football"), tab("sport", "Other sport")), panel),
+    future ? null : details("week-tally", "This week", h("div", { class: "pills" },
       pill("Push", week.groups.push, week.targets.push),
       pill("Pull", week.groups.pull, week.targets.pull),
       pill("Legs", week.groups.legs, week.targets.legs),
@@ -316,7 +330,7 @@ function renderTraining(plan, data, day, kind) {
       week.football ? pill("Football", week.football, 0) : null,
       week.sportsHard ? pill("Other hard", week.sportsHard, 0) : null,
       week.sportsLight ? pill("Other light", week.sportsLight, 0) : null),
-    future ? null : h("p", { class: "muted small tight" }, past ? "That week (Mon–Sun), up to this day. A group counts with 3+ sets." : "This week (Mon–Sun). A group counts with 3+ sets."));
+      h("p", { class: "muted small tight" }, "Mon–Sun" + (past ? ", up to this day" : "") + ". A group counts with 3+ sets.")));
 }
 
 function renderStudy(plan, data, day, kind) {
@@ -345,7 +359,7 @@ function renderStudy(plan, data, day, kind) {
       h("button", { type: "button", class: "secondary", "data-action": "study-done", "data-key": b.key }, "Did it, log " + (b.minutes - b.logged)));
     return h("div", { class: "item" + (done ? " is-done" : "") },
       h("div", { class: "item-title" }, b.subjectName),
-      h("p", { class: "muted small tight" }, b.reason),
+      h("p", { class: "muted small tight" }, b.minutes + " min · " + (b.daysLeft === null ? "no exam date" : b.daysLeft === 0 ? "exam today" : b.daysLeft + " days to exam")),
       !done && b.logged ? h("p", { class: "small tight study-progress" }, b.logged + " of " + b.minutes + " min logged") : null,
       action);
   });
@@ -404,7 +418,6 @@ function renderChores(plan, data, day, kind) {
   fill("card-chores",
     h("h2", {}, "Chores"),
     plan.chores.chores.map((c) => row(c.choreId, c.name, null)),
-    h("p", { class: "muted small tight" }, plan.chores.reason),
     details("chores-all", "All chores", plan.chores.all.map((c) => row(c.choreId, c.name, every(c)))));
 }
 
@@ -476,7 +489,7 @@ function saveGymSetsTyped() {
 // Shows another day on the Today screen (null = today).
 function goDay(date) {
   ui.viewDate = date && date !== today() ? date : null;
-  ui.panel = null; ui.editMetrics = false;
+  ui.panel = null; ui.editMetrics = false; ui.openMetrics = false;
   if (isCalendarView()) history.replaceState(null, "", location.pathname + location.search);
   render();
   window.scrollTo(0, 0);
@@ -493,7 +506,8 @@ function removeWithUndo(label, fn) {
 
 const actions = {
   "metrics-edit": () => { ui.editMetrics = true; render(); },
-  "metrics-cancel": () => { ui.editMetrics = false; render(); },
+  "metrics-cancel": () => { ui.editMetrics = false; ui.openMetrics = false; render(); },
+  "metrics-open": () => { ui.openMetrics = true; render(); },
   "metrics-use-whoop": () => {
     const w = SY.whoopOffer(store.get(), SY.latestDays(LS), viewDay());
     if (w) act("Using Whoop numbers", () => SY.useWhoopFor(store, viewDay(), w));
@@ -504,7 +518,7 @@ const actions = {
     if ([recovery, hrv, rhr].some(Number.isNaN)) return showToast("Numbers only, please.", false);
     if (recovery === null && hrv === null && rhr === null) return showToast("Type at least one number.", false);
     if (act("Morning metrics", () => store.setMetrics(viewDay(), { recovery, hrv, rhr, source: "manual" }))) {
-      ui.editMetrics = false; render();
+      ui.editMetrics = false; ui.openMetrics = false; render();
     }
   },
 
@@ -512,6 +526,7 @@ const actions = {
     const p = el.dataset.panel;
     if (ui.panel === "gym") saveGymSetsTyped();
     ui.panel = ui.panel === p ? null : p;
+    ui.open["log-training"] = true;
     if (ui.panel === "gym") {
       // Pre-pick the suggested muscle groups, so a normal gym day is: + Gym, Log.
       const s = L.planDay(store.get(), viewDay(), { lowEnergy: viewKind() === "today" && T.isLowEnergy(LS, today()) }).training;

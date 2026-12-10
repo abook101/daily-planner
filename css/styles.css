@@ -251,3 +251,17 @@ button.cal-day.is-shown .dot { box-shadow: 0 0 0 1px #052e16; }
 .dot-box { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: #083344; border: 1px solid #67e8f9; }
 .cal-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 12px; }
 .done-text .link { font-size: 0.85rem; margin-left: 10px; }
+
+/* ---------- v25: quieter home screen ---------- */
+.icon-btn.moon { position: relative; cursor: pointer; border-radius: 10px; }
+.icon-btn.moon input { position: absolute; opacity: 0; pointer-events: none; }
+.icon-btn.moon.on { color: var(--yellow); background: #422006; }
+.icon-btn.moon[hidden] { display: none; }
+#exam-strip details.more { margin: 6px 0 0; }
+#exam-strip details.more summary { color: var(--muted); }
+#exam-strip .exam-strip { margin-top: 8px; }
+details.card.fold summary { color: var(--muted); font-weight: 600; cursor: pointer; }
+details.card.fold[open] summary { margin-bottom: 8px; }
+.top { padding-bottom: 4px; }
+main { gap: 10px; }
+.icon-btn.moon { min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; padding: 6px; color: var(--muted); } .icon-btn.moon.on { color: var(--yellow); }
