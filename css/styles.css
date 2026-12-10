@@ -268,3 +268,7 @@ main { gap: 10px; }
 button.link.more-btn { color: var(--muted); font-size: 1.2rem; line-height: 1; padding: 4px 8px; }
 button.link.quiet-delete { color: var(--muted); font-weight: 500; font-size: 0.8rem; }
 .top-actions { align-items: center; } .icon-btn.moon { width: 44px; padding: 0; }
+/* low energy on: one red bar left, no highlight */
+.icon-btn.moon.on { background: none; color: var(--muted); }
+.icon-btn.moon.on .b2, .icon-btn.moon.on .b3 { display: none; }
+.icon-btn.moon.on .b1 { stroke: var(--red); }
