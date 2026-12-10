@@ -21,10 +21,9 @@
         <p id="today-date" class="muted"></p>
       </div>
       <div class="top-actions">
-        <label class="switch" title="Low energy: minimal plan for today">
-          <input id="low-energy" type="checkbox">
-          <span class="switch-track" aria-hidden="true"></span>
-          <span class="switch-text">Low energy</span>
+        <label class="icon-btn moon" id="low-energy-label" title="Low energy: minimal plan for today">
+          <input id="low-energy" type="checkbox" aria-label="Low energy mode">
+          <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
         </label>
         <button type="button" class="icon-btn" data-action="open-calendar" aria-label="Calendar" title="Calendar">
           <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
@@ -53,8 +52,8 @@
     <section class="card" id="card-study"></section>
     <section class="card" id="card-chores"></section>
 
-    <section class="card" id="card-backup">
-      <h2>Backup</h2>
+    <details class="card fold" id="card-backup">
+      <summary>Backup</summary>
       <p class="muted">Your data lives only on this phone. Export a backup now and then.</p>
       <div class="btn-row">
         <button id="export-btn" type="button">Export backup</button>
@@ -62,7 +61,7 @@
         <input id="import-file" type="file" accept=".json,application/json" hidden>
       </div>
       <p id="backup-status" class="muted small"></p>
-    </section>
+    </details>
   </main>
 
   <!-- Calendar screen (calendar icon on Today). Filled in by js/calendar-ui.js. -->
