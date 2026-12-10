@@ -23,7 +23,7 @@ const NF = PlannerNotify;
 const CAL = PlannerCalendar;
 const LS = window.localStorage;
 // Shown at the bottom of Today. Must match CACHE_VERSION in sw.js (a test checks it).
-const APP_VERSION = "27";
+const APP_VERSION = "28";
 
 // Things that only matter while the screen is open (which panel is open, etc.).
 const ui = {
@@ -726,7 +726,15 @@ async function pushNow() {
 }
 
 function setupEvents() {
+  // The reminder "⋯" menu closes on any other tap or on scrolling, and goes back to the dots.
+  const closeRemMenu = () => {
+    if (!ui.remMenu) return;
+    ui.remMenu = null;
+    if (!isSettingsView() && !isRemindersView() && !isCalendarView()) renderRemindersCard(store.get(), viewDay(), viewKind());
+  };
+  window.addEventListener("scroll", closeRemMenu, { passive: true });
   document.body.addEventListener("click", (e) => {
+    if (ui.remMenu && !e.target.closest('[data-action="day-rem-menu"], [data-action="day-rem-delete"]')) closeRemMenu();
     const el = e.target.closest("[data-action]");
     if (!el || el.disabled) return;
     const fn = actions[el.dataset.action] || settingsActions[el.dataset.action] || remindersActions[el.dataset.action] || notifyActions[el.dataset.action];
