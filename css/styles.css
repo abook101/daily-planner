@@ -267,3 +267,4 @@ main { gap: 10px; }
 .icon-btn.moon { min-width: 44px; min-height: 44px; display: flex; align-items: center; justify-content: center; padding: 6px; color: var(--muted); } .icon-btn.moon.on { color: var(--yellow); }
 button.link.more-btn { color: var(--muted); font-size: 1.2rem; line-height: 1; padding: 4px 8px; }
 button.link.quiet-delete { color: var(--muted); font-weight: 500; font-size: 0.8rem; }
+.top-actions { align-items: center; } .icon-btn.moon { width: 44px; padding: 0; }
