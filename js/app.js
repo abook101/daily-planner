@@ -23,7 +23,7 @@ const NF = PlannerNotify;
 const CAL = PlannerCalendar;
 const LS = window.localStorage;
 // Shown at the bottom of Today. Must match CACHE_VERSION in sw.js (a test checks it).
-const APP_VERSION = "25";
+const APP_VERSION = "26";
 
 // Things that only matter while the screen is open (which panel is open, etc.).
 const ui = {
@@ -32,6 +32,7 @@ const ui = {
   gymSets: {},           // sets typed in the gym form (kept while chips change)
   sport: { name: "", min: "", zone: null }, // the "other sport" form (kept while the zone chips change)
   editMetrics: false,
+  remMenu: null,         // reminder whose "⋯" menu (Delete) is open
   openMetrics: false,    // the empty "Morning metrics" card is expanded for typing
   open: {},              // which <details> sections are expanded
   justSaved: null,       // Settings: the form just saved (its fields are redrawn from the data)
@@ -664,7 +665,9 @@ const actions = {
     const r = store.get().reminders.find((x) => x.id === el.dataset.id);
     if (r) removeWithUndo("Not done: " + r.name, () => store.setReminderDone(r.id, viewDay(), false));
   },
+  "day-rem-menu": (el) => { ui.remMenu = ui.remMenu === el.dataset.id ? null : el.dataset.id; render(); },
   "day-rem-delete": (el) => {
+    ui.remMenu = null;
     const r = store.get().reminders.find((x) => x.id === el.dataset.id);
     if (r) removeWithUndo("Deleted reminder: " + r.name, () => store.removeReminder(r.id));
   },

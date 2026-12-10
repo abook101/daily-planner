@@ -70,7 +70,9 @@ function renderRemindersCard(data, day, kind) {
       done ? h("button", { type: "button", class: "link", "data-action": "day-rem-undone", "data-id": r.id, "aria-label": "Undo done for " + r.name }, "Undo")
         : kind === "future" ? null
         : h("button", { type: "button", class: "done-btn", "data-action": "day-rem-done", "data-id": r.id, "aria-label": "Mark " + r.name + " done" }, "Done"),
-      h("button", { type: "button", class: "link danger-link", "data-action": "day-rem-delete", "data-id": r.id, "aria-label": "Delete " + r.name }, "Delete"));
+      ui.remMenu === r.id
+        ? h("button", { type: "button", class: "link quiet-delete", "data-action": "day-rem-delete", "data-id": r.id, "aria-label": "Delete " + r.name }, "Delete")
+        : h("button", { type: "button", class: "link more-btn", "data-action": "day-rem-menu", "data-id": r.id, "aria-label": "More for " + r.name }, "⋯"));
   };
   fill("card-reminders",
     h("div", { class: "card-head" },
