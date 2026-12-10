@@ -162,6 +162,16 @@ when you save one box.
 The targets and block length are saved in the data as `settings` (so they're in backups).
 Data from before step 5 has no `settings` and simply uses the defaults: no migration needed.
 
+## Calendar: look back, look ahead, fix earlier days (version 24)
+
+The calendar icon on Today opens a month grid with dots for training (green), study (blue), chores done (yellow) and reminders (purple). The ‹ › buttons under the title step one day at a time, and "Today" jumps back.
+
+- **Earlier days** show what you logged. The same buttons as on Today work for that day: add a gym session, run, football or other sport, study minutes, mark a chore done, type the morning numbers. Every logged workout and chore has a **Remove** link, and reminders have **Undo** (takes back a Done) and **Delete**. Removing something has the usual Undo button.
+- **Today's plan follows.** The plan reads the logs, so a workout added for yesterday changes the suggested muscle groups and the cardio count, and a chore marked for an earlier day moves its due date. Removing it puts things back.
+- **Later days** are a preview: a best guess from what is logged so far (study blocks, training, chores coming due, reminders). Nothing can be logged on a future day.
+- Chores now keep a log of the days they were done (`choreLog`, data version 7; old data is upgraded by giving each chore one entry for its last-done day). A chore's "last done" is always the latest day in its log.
+- Code: `js/calendar.js` (rules, tested in `tests/calendar.test.js`), `js/calendar-ui.js` (the month grid), day picker in `js/app.js`.
+
 ## Reminders
 
 Tap the bell (top right on Today). The address becomes `#reminders`; *‹ Today* goes back.

@@ -19,6 +19,7 @@
   <ul id="results"></ul>
   <script src="../js/store.js"></script>
   <script src="../js/plan.js"></script>
+  <script src="../js/calendar.js"></script>
   <script src="../js/today.js"></script>
   <script src="../js/sync.js"></script>
   <script src="../js/notify.js"></script>
@@ -31,6 +32,7 @@
   <script src="reminders.test.js"></script>
   <script src="notify.test.js"></script>
   <script src="holiday.test.js"></script>
+  <script src="calendar.test.js"></script>
   <script>
     const ul = document.getElementById("results");
     function show(good, name, err) {
@@ -58,7 +60,9 @@
       const n = await window.runNotifyTests(show);
       heading("Holiday mode (store.js + plan.js + notify.js)");
       const hol = await window.runHolidayTests(show);
-      const all = [a, b, c, e, f, g, n, hol];
+      heading("Calendar (calendar.js + store.js + plan.js)");
+      const cal = await window.runCalendarTests(show);
+      const all = [a, b, c, e, f, g, n, hol, cal];
       const passed = all.reduce((n, r) => n + r.passed, 0), failed = all.reduce((n, r) => n + r.failed, 0);
       const el = document.getElementById("summary");
       el.textContent = passed + " passed, " + failed + " failed";
