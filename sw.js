@@ -1,6 +1,6 @@
 // Service worker: saves the app's files on the phone so it opens without internet.
 // IMPORTANT: when you change any file, bump CACHE_VERSION so phones get the new copy.
-const CACHE_VERSION = "planner-v23";
+const CACHE_VERSION = "planner-v24";
 importScripts("js/notify-text.js");   // the words on notifications (self.PlannerNotifyText)
 
 const FILES = [
@@ -9,10 +9,12 @@ const FILES = [
   "css/styles.css",
   "js/store.js",
   "js/plan.js",
+  "js/calendar.js",
   "js/today.js",
   "js/sync.js",
   "js/settings.js",
   "js/reminders.js",
+  "js/calendar-ui.js",
   "js/notify.js",
   "js/notify-text.js",
   "js/notify-ui.js",

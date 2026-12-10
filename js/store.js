@@ -18,7 +18,8 @@
 "use strict";
 
 (function (root) {
-  const SCHEMA_VERSION = 6; // 2 = reminders added, 3 = reminders can be marked done / carried over / nagged hourly (27 Nov 2026), 4 = weekly reminders (29 Nov 2026), 5 = holiday mode (8 Dec 2026), 6 = other sports in training (8 Dec 2026)
+  const SCHEMA_VERSION = 7; // 7 = chore log: which day each chore was done, so a day can be fixed later (10 Dec 2026),
+  // 2 = reminders added, 3 = reminders can be marked done / carried over / nagged hourly (27 Nov 2026), 4 = weekly reminders (29 Nov 2026), 5 = holiday mode (8 Dec 2026), 6 = other sports in training (8 Dec 2026)
   const KEY = "planner.data";
   const KEY_PREV = "planner.data.prev";
   const KEY_BEFORE_IMPORT = "planner.backup.before-import";
@@ -108,6 +109,7 @@
       metrics: {},   // { "2026-11-25": { recovery, hrv, rhr, source, sleepHours?, sleepPerf? } }
       checkoffs: {}, // { "2026-11-25": ["chore:dishes", "study:maths1:1"] }
       settings: clone(DEFAULT_SETTINGS),
+      choreLog: [],  // [{ id, choreId, date }]: every day a chore was marked done (chore.lastDone = latest)
       reminders: [], // [{ id, name, startDate, endDate, time, description, location, doneDates, carryOver, hourly, weekly }]
       holidays: [],  // [{ start: "2026-12-20", end: "2027-01-03" | null (= until switched off) }]
     };
@@ -381,6 +383,7 @@
     for (const k of ["subjects", "studySessions", "chores", "training", "reminders", "holidays"]) {
       if (!Array.isArray(d[k])) e.push(k + " must be a list");
     }
+    if (d.choreLog !== undefined && !Array.isArray(d.choreLog)) e.push("choreLog must be a list");
     for (const k of ["metrics", "checkoffs"]) {
       if (!d[k] || typeof d[k] !== "object" || Array.isArray(d[k])) e.push(k + " must be an object");
     }
@@ -398,6 +401,17 @@
     uniqueIds(d.studySessions, "studySessions");
     d.chores.forEach((c, i) => e.push(...validateChore(c, "chores[" + i + "]")));
     uniqueIds(d.chores, "chores");
+    const choreIds = new Set(d.chores.map((c) => c && c.id));
+    (d.choreLog || []).forEach((l, i) => {
+      const w = "choreLog[" + i + "]";
+      if (!l || typeof l !== "object") e.push(w + ": not an object");
+      else {
+        if (!isText(l.id)) e.push(w + ": missing id");
+        if (!choreIds.has(l.choreId)) e.push(w + ": unknown chore '" + l.choreId + "'");
+        if (!isDateStr(l.date)) e.push(w + ": bad date");
+      }
+    });
+    uniqueIds(d.choreLog || [], "choreLog");
     d.training.forEach((t, i) => e.push(...validateTraining(t, "training[" + i + "]")));
     uniqueIds(d.training, "training");
     d.reminders.forEach((r, i) => e.push(...validateReminder(r, "reminders[" + i + "]")));
@@ -428,6 +442,12 @@
     3: (d) => { d.reminders.forEach((r) => { r.weekly = null; }); d.schemaVersion = 4; return d; }, // weekly reminders
     4: (d) => { d.holidays = []; d.schemaVersion = 5; return d; }, // holiday mode
     5: (d) => { d.schemaVersion = 6; return d; }, // other sports: new training type, nothing to convert
+    6: (d) => { // chore log: start it with the last day each chore was done
+      let n = 0;
+      d.choreLog = d.chores.filter((c) => c.lastDone).map((c) => ({ id: "cl-mig-" + (++n), choreId: c.id, date: c.lastDone }));
+      d.schemaVersion = 7;
+      return d;
+    },
   };
 
   function migrate(d) {
@@ -571,7 +591,26 @@
 
     // ----- chores -----
     function markChoreDone(choreId, date = today()) {
-      return update((d) => { findById(d.chores, choreId, "Chore").lastDone = date; });
+      if (!isDateStr(date)) fail("that isn't a real date.");
+      return update((d) => {
+        const c = findById(d.chores, choreId, "Chore");
+        d.choreLog = d.choreLog || [];
+        if (!d.choreLog.some((l) => l.choreId === choreId && l.date === date)) d.choreLog.push({ id: newId(), choreId, date });
+        // a day in the past never makes the chore look "less recently done"
+        if (!c.lastDone || date > c.lastDone) c.lastDone = date;
+      });
+    }
+    // Takes back one "done" (e.g. marked on the wrong day or by accident). The chore's
+    // last-done day falls back to the latest day still logged, so due dates move too.
+    function unmarkChoreDone(choreId, date) {
+      return update((d) => {
+        const c = findById(d.chores, choreId, "Chore");
+        d.choreLog = (d.choreLog || []).filter((l) => !(l.choreId === choreId && l.date === date));
+        if (c.lastDone === date) {
+          const rest = d.choreLog.filter((l) => l.choreId === choreId).map((l) => l.date).sort();
+          c.lastDone = rest.length ? rest[rest.length - 1] : null;
+        }
+      });
     }
     function setChoreRange(choreId, minDays, maxDays) {
       return update((d) => {
@@ -720,6 +759,7 @@
         const last = checkChoreFields(minDays, maxDays, lastDone);
         const c = { id: idFromName(d.chores, n), name: n, minDays, maxDays, lastDone: last };
         d.chores.push(c);
+        if (last) (d.choreLog = d.choreLog || []).push({ id: newId(), choreId: c.id, date: last });
         return c;
       });
     }
@@ -728,7 +768,10 @@
       return update((d) => {
         const c = findById(d.chores, id, "Chore");
         c.name = checkName(d.chores, name, id, "Chore");
-        c.lastDone = checkChoreFields(minDays, maxDays, lastDone);
+        const last = checkChoreFields(minDays, maxDays, lastDone);
+        d.choreLog = d.choreLog || [];
+        if (last !== c.lastDone && last !== null && !d.choreLog.some((l) => l.choreId === id && l.date === last)) d.choreLog.push({ id: newId(), choreId: id, date: last });
+        c.lastDone = last;
         c.minDays = minDays; c.maxDays = maxDays;
         return c;
       });
@@ -738,6 +781,7 @@
       return update((d) => {
         findById(d.chores, id, "Chore");
         d.chores = d.chores.filter((c) => c.id !== id);
+        d.choreLog = (d.choreLog || []).filter((l) => l.choreId !== id);
       });
     }
 
@@ -927,7 +971,7 @@
       load, get, update, warnings,
       setExamDate,
       addStudySession, deleteStudySession, studyMinutes,
-      markChoreDone, setChoreRange,
+      markChoreDone, unmarkChoreDone, setChoreRange,
       addSubject, updateSubject, removeSubject, subjectUsage,
       addChore, updateChore, removeChore,
       addReminder, updateReminder, removeReminder, setReminderDone, stopReminder,

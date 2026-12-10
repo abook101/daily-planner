@@ -20,9 +20,10 @@ const L = PlannerLogic;
 const T = PlannerToday;
 const SY = PlannerSync;
 const NF = PlannerNotify;
+const CAL = PlannerCalendar;
 const LS = window.localStorage;
 // Shown at the bottom of Today. Must match CACHE_VERSION in sw.js (a test checks it).
-const APP_VERSION = "23";
+const APP_VERSION = "24";
 
 // Things that only matter while the screen is open (which panel is open, etc.).
 const ui = {
@@ -35,9 +36,15 @@ const ui = {
   justSaved: null,       // Settings: the form just saved (its fields are redrawn from the data)
   syncing: false,        // a laptop sync is running right now
   editReminder: null,    // Reminders: id of the reminder being edited
+  viewDate: null,        // a day picked in the calendar ("YYYY-MM-DD"), or null = today
+  calMonth: null,        // Calendar screen: the month shown ("YYYY-MM")
 };
 
 const today = () => PlannerData.toDateStr(new Date());
+// The day the Today screen is showing: today, or a day picked in the calendar.
+// Every log button saves to THIS day, so an earlier day can be fixed afterwards.
+const viewDay = () => (ui.viewDate && ui.viewDate !== today() ? ui.viewDate : today());
+const viewKind = () => CAL.dayKind(viewDay(), today());
 const GROUP_NAME = { push: "Push", pull: "Pull", legs: "Legs" };
 const groupList = (groups) => groups.map((g) => GROUP_NAME[g]).join(" + ");
 
@@ -108,17 +115,33 @@ function undo() {
 // Cards
 // =====================================================================
 
-function renderHeader(plan) {
-  document.getElementById("today-date").textContent = new Date().toLocaleDateString("en-GB", {
-    weekday: "long", day: "numeric", month: "long",
-  });
+function renderHeader(plan, kind) {
+  const day = plan.date;
+  document.getElementById("day-title").textContent = CAL.relativeLabel(day, today());
+  document.getElementById("today-date").textContent = CAL.longDate(day);
+  const isToday = kind === "today";
   document.getElementById("low-energy").checked = plan.lowEnergy;
+  document.querySelector("label.switch").hidden = !isToday;
   document.getElementById("low-energy-banner").hidden = !plan.lowEnergy;
   const hb = document.getElementById("holiday-banner");
   hb.hidden = !plan.holiday;
   if (plan.holiday) fill("holiday-banner",
-    h("span", {}, holidayText(plan.holiday, plan.date) + " No chores or study today."),
-    h("button", { type: "button", class: "link", "data-action": "holiday-end" }, "End holiday"));
+    h("span", {}, holidayText(plan.holiday, day) + (isToday ? " No chores or study today." : " No chores or study on holiday days.")),
+    isToday ? h("button", { type: "button", class: "link", "data-action": "holiday-end" }, "End holiday") : null);
+
+  // ‹ day › picker (always there; the Today button only when another day is shown)
+  const nav = document.getElementById("day-nav");
+  nav.hidden = false;
+  fill("day-nav",
+    h("button", { type: "button", class: "secondary", "data-action": "day-prev", "aria-label": "Previous day" }, "‹"),
+    h("button", { type: "button", class: "secondary day-pick", "data-action": "open-calendar" }, "📅 " + CAL.relativeLabel(day, today()) + (isToday ? "" : ", " + shortDay(day))),
+    h("button", { type: "button", class: "secondary", "data-action": "day-next", "aria-label": "Next day" }, "›"),
+    isToday ? null : h("button", { type: "button", "data-action": "day-today" }, "Today"));
+  const note = document.getElementById("day-banner");
+  note.hidden = isToday;
+  note.textContent = kind === "past"
+    ? "An earlier day. Add what you forgot to log or remove a mistake: today's plan and chore due dates follow."
+    : "A preview: a best guess from what's logged so far. It changes as you log things.";
 
   const chips = plan.exams.filter((e) => e.daysLeft === null || e.daysLeft >= 0).map((e) => {
     const cls = e.daysLeft === null ? "" : e.daysLeft <= 7 ? " urgent" : e.daysLeft <= 21 ? " soon" : "";
@@ -136,6 +159,8 @@ function renderHeader(plan) {
   pill.hidden = !u;
   if (u) pill.textContent = "↶ Undo last: " + u.label;
 }
+
+const shortDay = (d) => new Date(d + "T12:00").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
 // The laptop sync line under the metrics: status + "Sync now".
 function syncFooter() {
@@ -161,6 +186,7 @@ function whoopOfferBox(data, day) {
 
 // Nothing for today yet. If Whoop synced earlier days, say so, so it doesn't look broken.
 function noMetricsNote(data, day) {
+  if (day !== today()) return h("p", { class: "muted small tight" }, "No numbers for this day. Type them in if you have them: they feed the recovery check for training.");
   const last = SY.getConfig(LS) ? SY.lastWhoopDay(data, day) : null;
   if (!last) return h("p", { class: "muted small tight" }, "No Whoop data yet today. Type what the Whoop app shows (any you have).");
   const when = new Date(last.date + "T12:00").toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
@@ -188,7 +214,7 @@ function renderMetrics(data, day) {
         h("button", { type: "button", class: "link", "data-action": "metrics-edit" }, "Edit")),
       sleep,
       whoopOfferBox(data, day),
-      syncFooter());
+      day === today() ? syncFooter() : null);
     return;
   }
   const input = (id, label, value, ph) => h("label", { class: "field" }, h("span", {}, label),
@@ -202,13 +228,14 @@ function renderMetrics(data, day) {
     h("div", { class: "btn-row" },
       h("button", { type: "button", "data-action": "metrics-save" }, "Save"),
       m ? h("button", { type: "button", class: "secondary", "data-action": "metrics-cancel" }, "Cancel") : null),
-    m ? null : syncFooter());
+    m || day !== today() ? null : syncFooter());
 }
 
-function renderTraining(plan, data, day) {
+function renderTraining(plan, data, day, kind) {
   const s = plan.training;
   const zone = s.recovery && s.recovery.zone;
   const logged = data.training.filter((t) => t.date === day);
+  const past = kind === "past", future = kind === "future";
   const week = T.weekTally(data.training, day, data.settings);
 
   const describe = (t) => {
@@ -270,13 +297,17 @@ function renderTraining(plan, data, day) {
   fill("card-training",
     h("div", { class: "card-head" }, h("h2", {}, "Training"),
       zone ? h("span", { class: "badge zone-" + zone }, "Recovery " + zone) : null),
-    h("p", { class: "suggest" }, s.label),
-    s.detail ? h("p", { class: "muted small tight" }, s.detail) : null,
-    details("training-why", "Why?", h("p", { class: "muted small" }, s.reason)),
-    logged.length ? h("ul", { class: "logged" }, logged.map((t) => h("li", {}, "✓ " + describe(t)))) : null,
-    h("div", { class: "btn-row tabs" }, tab("gym", "+ Gym"), tab("run", "+ Run"), tab("football", "+ Football"), tab("sport", "+ Other sport")),
-    panel,
-    h("div", { class: "pills" },
+    past ? null : h("p", { class: "suggest" }, s.label),
+    past || !s.detail ? null : h("p", { class: "muted small tight" }, s.detail),
+    past ? null : details("training-why", "Why?", h("p", { class: "muted small" }, s.reason)),
+    past && !logged.length ? h("p", { class: "muted" }, "Nothing logged for training on this day.") : null,
+    logged.length && !future ? h("ul", { class: "logged study-logged" }, logged.map((t) => h("li", {},
+      h("span", {}, "✓ " + describe(t)),
+      h("button", { type: "button", class: "link danger-link", "data-action": "training-remove", "data-id": t.id,
+        "aria-label": "Remove " + describe(t) }, "Remove")))) : null,
+    future ? null : h("div", { class: "btn-row tabs" }, tab("gym", "+ Gym"), tab("run", "+ Run"), tab("football", "+ Football"), tab("sport", "+ Other sport")),
+    future ? null : panel,
+    future ? null : h("div", { class: "pills" },
       pill("Push", week.groups.push, week.targets.push),
       pill("Pull", week.groups.pull, week.targets.pull),
       pill("Legs", week.groups.legs, week.targets.legs),
@@ -285,11 +316,11 @@ function renderTraining(plan, data, day) {
       week.football ? pill("Football", week.football, 0) : null,
       week.sportsHard ? pill("Other hard", week.sportsHard, 0) : null,
       week.sportsLight ? pill("Other light", week.sportsLight, 0) : null),
-    h("p", { class: "muted small tight" }, "This week (Mon–Sun). A group counts with 3+ sets."));
+    future ? null : h("p", { class: "muted small tight" }, past ? "That week (Mon–Sun), up to this day. A group counts with 3+ sets." : "This week (Mon–Sun). A group counts with 3+ sets."));
 }
 
-function renderStudy(plan, data, day) {
-  const timer = T.getTimer(LS);
+function renderStudy(plan, data, day, kind) {
+  const timer = kind === "today" ? T.getTimer(LS) : null;
   const logged = T.studyLogged(data, day);
   const minutesToday = logged.todayMinutes;
 
@@ -302,11 +333,12 @@ function renderStudy(plan, data, day) {
 
   // A block is done once today's minutes for its subject reach its length,
   // however they were logged (one entry or several short ones).
-  const blocks = L.studyProgress(data, day, plan.study.blocks).map((b) => {
+  const blocks = kind === "past" ? [] : L.studyProgress(data, day, plan.study.blocks).map((b) => {
     const done = b.done;
     const running = timer && timer.blockKey === b.key;
     let action;
-    if (done) action = h("p", { class: "done-text" }, "✓ Done");
+    if (kind === "future") action = null;
+    else if (done) action = h("p", { class: "done-text" }, "✓ Done");
     else if (running) action = runningRow(timer);
     else action = h("div", { class: "btn-row" },
       h("button", { type: "button", "data-action": "timer-start", "data-key": b.key, disabled: !!timer }, "▶ Start " + b.minutes + " min"),
@@ -319,17 +351,17 @@ function renderStudy(plan, data, day) {
   });
 
   // A timer that isn't one of today's blocks (e.g. started before midnight).
-  const orphan = timer && !plan.study.blocks.some((b) => b.key === timer.blockKey)
+  const orphan = kind === "today" && timer && !plan.study.blocks.some((b) => b.key === timer.blockKey)
     ? h("div", { class: "item" }, h("div", { class: "item-title" }, timer.subjectName + " (running)"), runningRow(timer)) : null;
 
   // Everything logged today (timer, "Did it" and "Log other study"), each removable.
   const loggedList = logged.today.length ? h("div", { class: "study-log" },
-    h("h3", { class: "sub-head" }, "Logged today"),
+    h("h3", { class: "sub-head" }, kind === "today" ? "Logged today" : "Logged this day"),
     h("ul", { class: "logged study-logged" }, logged.today.map((s) => h("li", {},
       h("span", {}, "✓ " + s.subjectName + ", " + s.minutes + " min"),
       h("button", { type: "button", class: "link", "data-action": "study-remove", "data-id": s.id,
         "aria-label": "Remove " + s.subjectName + ", " + s.minutes + " min" }, "Remove"))))) : null;
-  const weekList = logged.week.length
+  const weekList = kind !== "future" && logged.week.length
     ? details("study-week", "This week: " + T.formatMinutes(logged.weekMinutes),
       h("ul", { class: "week-study" }, logged.week.map((w) => h("li", {},
         h("span", {}, w.subjectName), h("span", { class: "muted" }, T.formatMinutes(w.minutes))))),
@@ -338,12 +370,12 @@ function renderStudy(plan, data, day) {
 
   const subjects = data.subjects.map((s) => h("option", { value: s.id }, s.name));
   fill("card-study",
-    h("div", { class: "card-head" }, h("h2", {}, "Study"), h("span", { class: "badge" }, "Today " + minutesToday + " min")),
+    h("div", { class: "card-head" }, h("h2", {}, "Study"), kind === "future" ? null : h("span", { class: "badge" }, (kind === "today" ? "Today " : "") + minutesToday + " min")),
     orphan,
-    blocks.length ? blocks : h("p", { class: "muted" }, plan.study.reason),
-    loggedList,
+    kind === "past" ? (logged.today.length ? null : h("p", { class: "muted" }, "No study logged on this day.")) : blocks.length ? blocks : h("p", { class: "muted" }, plan.study.reason),
+    kind === "future" ? null : loggedList,
     weekList,
-    details("study-other", "Log other study",
+    kind === "future" ? null : details("study-other", kind === "past" ? "Add study to this day" : "Log other study",
       h("div", { class: "field-row" },
         h("label", { class: "field grow" }, h("span", {}, "Subject"), h("select", { id: "other-subject" }, subjects)),
         h("label", { class: "field" }, h("span", {}, "Minutes"), h("input", { id: "other-min", type: "text", inputmode: "numeric", value: String(PlannerData.settingsOf(data).studyBlockMin) }))),
@@ -351,18 +383,21 @@ function renderStudy(plan, data, day) {
   tick();
 }
 
-function renderChores(plan) {
+function renderChores(plan, data, day, kind) {
+  if (kind === "past") return renderChoresPast(data, day);
   const statusOf = {};
   for (const c of plan.chores.all) statusOf[c.choreId] = c;
   const row = (choreId, name, sub) => {
     const c = statusOf[choreId];
     const done = c.status === "done-today";
+    const logged = kind === "today" && (data.choreLog || []).some((l) => l.choreId === choreId && l.date === day);
     return h("div", { class: "chore" + (done ? " is-done" : "") },
       h("div", {},
         h("div", { class: "item-title" }, name),
         h("span", { class: "status st-" + c.status }, c.label),
         sub ? h("span", { class: "muted small" }, " · " + sub) : null),
-      done ? h("span", { class: "done-text" }, "✓")
+      kind === "future" ? null
+        : done ? h("span", { class: "done-text" }, "✓", logged ? h("button", { type: "button", class: "link danger-link", "data-action": "chore-remove", "data-id": choreId, "aria-label": "Remove " + name + " done" }, "Remove") : null)
         : h("button", { type: "button", class: "check", "data-action": "chore-done", "data-id": choreId, "aria-label": "Mark " + name + " done" }, "Done"));
   };
   const every = (c) => c.minDays === c.maxDays ? "every " + c.maxDays + " d" : "every " + c.minDays + "–" + c.maxDays + " d";
@@ -373,28 +408,48 @@ function renderChores(plan) {
     details("chores-all", "All chores", plan.chores.all.map((c) => row(c.choreId, c.name, every(c)))));
 }
 
+// An earlier day: every chore, with "Done" (logs it on that day) or "Remove" (takes the log back).
+function renderChoresPast(data, day) {
+  const doneOn = new Set((data.choreLog || []).filter((l) => l.date === day).map((l) => l.choreId));
+  fill("card-chores",
+    h("h2", {}, "Chores"),
+    h("p", { class: "muted small tight" }, "Mark what you did on this day, or remove one you logged by mistake. Due dates update."),
+    data.chores.map((c) => h("div", { class: "chore" + (doneOn.has(c.id) ? " is-done" : "") },
+      h("div", {}, h("div", { class: "item-title" }, c.name)),
+      doneOn.has(c.id)
+        ? h("span", { class: "done-text" }, "✓", h("button", { type: "button", class: "link danger-link", "data-action": "chore-remove", "data-id": c.id, "aria-label": "Remove " + c.name + " done" }, "Remove"))
+        : h("button", { type: "button", class: "check", "data-action": "chore-done", "data-id": c.id, "aria-label": "Mark " + c.name + " done on this day" }, "Done"))));
+}
+
 let lastDay = null;
 function render() {
   pushSoon();
   const day = today();
   lastDay = day;
+  if (ui.viewDate && ui.viewDate === day) ui.viewDate = null;
   // Three screens on one page: Today, Settings (#settings) or Reminders (#reminders).
   const inSettings = isSettingsView();
   const inReminders = !inSettings && isRemindersView();
+  const inCalendar = !inSettings && !inReminders && isCalendarView();
   document.body.classList.toggle("in-settings", inSettings);
   document.body.classList.toggle("in-reminders", inReminders);
+  document.body.classList.toggle("in-calendar", inCalendar);
   document.getElementById("settings-view").hidden = !inSettings;
   document.getElementById("reminders-view").hidden = !inReminders;
+  document.getElementById("calendar-view").hidden = !inCalendar;
   if (inSettings) { renderSettings(); return; }
   if (inReminders) { renderReminders(); return; }
+  if (inCalendar) { renderCalendar(); return; }
   const data = store.get();
-  const plan = L.planDay(data, day, { lowEnergy: T.isLowEnergy(LS, day) });
-  renderHeader(plan);
-  renderRemindersCard(data, day);
-  renderMetrics(data, day);
-  renderTraining(plan, data, day);
-  renderStudy(plan, data, day);
-  renderChores(plan);
+  const vday = viewDay(), kind = viewKind();
+  const plan = L.planDay(data, vday, { lowEnergy: kind === "today" && T.isLowEnergy(LS, vday) });
+  renderHeader(plan, kind);
+  renderRemindersCard(data, vday, kind);
+  document.getElementById("card-metrics").hidden = kind === "future";
+  if (kind !== "future") renderMetrics(data, vday);
+  renderTraining(plan, data, vday, kind);
+  renderStudy(plan, data, vday, kind);
+  renderChores(plan, data, vday, kind);
 }
 
 // Updates only the running timer (every second), without redrawing the cards.
@@ -418,19 +473,37 @@ function saveGymSetsTyped() {
   for (const g of ui.gymGroups) { const v = val("sets-" + g); if (v !== "") ui.gymSets[g] = v; }
 }
 
+// Shows another day on the Today screen (null = today).
+function goDay(date) {
+  ui.viewDate = date && date !== today() ? date : null;
+  ui.panel = null; ui.editMetrics = false;
+  if (isCalendarView()) history.replaceState(null, "", location.pathname + location.search);
+  render();
+  window.scrollTo(0, 0);
+}
+
+// A removal, with the same Undo button as a log.
+function removeWithUndo(label, fn) {
+  try {
+    T.withUndo(store, LS, label, fn, Date.now());
+    showToast(label, true);
+  } catch (err) { showToast(T.friendlyError(err), false); }
+  render();
+}
+
 const actions = {
   "metrics-edit": () => { ui.editMetrics = true; render(); },
   "metrics-cancel": () => { ui.editMetrics = false; render(); },
   "metrics-use-whoop": () => {
-    const w = SY.whoopOffer(store.get(), SY.latestDays(LS), today());
-    if (w) act("Using Whoop numbers", () => SY.useWhoopFor(store, today(), w));
+    const w = SY.whoopOffer(store.get(), SY.latestDays(LS), viewDay());
+    if (w) act("Using Whoop numbers", () => SY.useWhoopFor(store, viewDay(), w));
   },
   "sync-now": () => runSync(true),
   "metrics-save": () => {
     const recovery = T.parseNum(val("m-recovery")), hrv = T.parseNum(val("m-hrv")), rhr = T.parseNum(val("m-rhr"));
     if ([recovery, hrv, rhr].some(Number.isNaN)) return showToast("Numbers only, please.", false);
     if (recovery === null && hrv === null && rhr === null) return showToast("Type at least one number.", false);
-    if (act("Morning metrics", () => store.setMetrics(today(), { recovery, hrv, rhr, source: "manual" }))) {
+    if (act("Morning metrics", () => store.setMetrics(viewDay(), { recovery, hrv, rhr, source: "manual" }))) {
       ui.editMetrics = false; render();
     }
   },
@@ -441,8 +514,8 @@ const actions = {
     ui.panel = ui.panel === p ? null : p;
     if (ui.panel === "gym") {
       // Pre-pick the suggested muscle groups, so a normal gym day is: + Gym, Log.
-      const s = L.planDay(store.get(), today(), { lowEnergy: T.isLowEnergy(LS, today()) }).training;
-      ui.gymGroups = s.type === "gym" ? s.focus.slice() : [];
+      const s = L.planDay(store.get(), viewDay(), { lowEnergy: viewKind() === "today" && T.isLowEnergy(LS, today()) }).training;
+      ui.gymGroups = s.type === "gym" && viewKind() === "today" ? s.focus.slice() : [];
       ui.gymSets = {};
     }
     render();
@@ -465,21 +538,21 @@ const actions = {
       if (n !== null) sets[g] = n;
     }
     const hasSets = Object.keys(sets).length > 0;
-    if (act("Gym (" + groupList(groups) + ")", () => store.addGym({ groups, sets: hasSets ? sets : null }))) {
+    if (act("Gym (" + groupList(groups) + ")", () => store.addGym({ groups, sets: hasSets ? sets : null, date: viewDay() }))) {
       ui.panel = null; ui.gymSets = {}; render();
     }
   },
   "log-run": () => {
     const km = T.parseNum(val("run-km")), min = T.parseNum(val("run-min"));
     if (Number.isNaN(km) || Number.isNaN(min)) return showToast("Numbers only, please.", false);
-    if (act("Run" + (km ? " " + km + " km" : ""), () => store.addRun({ distanceKm: km, durationMin: min }))) {
+    if (act("Run" + (km ? " " + km + " km" : ""), () => store.addRun({ distanceKm: km, durationMin: min, date: viewDay() }))) {
       ui.panel = null; render();
     }
   },
   "log-football": () => {
     const min = T.parseNum(val("fb-min"));
     if (Number.isNaN(min)) return showToast("Numbers only, please.", false);
-    if (act("Football", () => store.addFootball({ durationMin: min }))) { ui.panel = null; render(); }
+    if (act("Football", () => store.addFootball({ durationMin: min, date: viewDay() }))) { ui.panel = null; render(); }
   },
 
   "sport-zone": (el) => {
@@ -491,7 +564,7 @@ const actions = {
     if (!name) return showToast("Give the sport a name.", false);
     if (Number.isNaN(min)) return showToast("Duration: numbers only.", false);
     if (!zone) return showToast("Pick the average heart rate zone.", false);
-    if (act(name + " (zone " + zone + ")", () => store.addSport({ name, hrZone: zone, durationMin: min }))) {
+    if (act(name + " (zone " + zone + ")", () => store.addSport({ name, hrZone: zone, durationMin: min, date: viewDay() }))) {
       ui.panel = null; ui.sport = { name: "", min: "", zone: null }; render();
     }
   },
@@ -537,7 +610,7 @@ const actions = {
     const subjectId = val("other-subject"), min = T.parseNum(val("other-min"));
     if (!min || Number.isNaN(min)) return showToast("Type the minutes studied.", false);
     const name = (store.get().subjects.find((s) => s.id === subjectId) || {}).name || subjectId;
-    act(name + ", " + min + " min", () => store.addStudySession({ subjectId, minutes: min }));
+    act(name + ", " + min + " min" + (viewKind() === "today" ? "" : " on " + shortDay(viewDay())), () => store.addStudySession({ subjectId, minutes: min, date: viewDay() }));
   },
 
   "study-remove": (el) => {
@@ -554,8 +627,41 @@ const actions = {
 
   "chore-done": (el) => {
     const c = store.get().chores.find((x) => x.id === el.dataset.id);
-    if (c) act(c.name + " done", () => store.markChoreDone(c.id));
+    if (c) act(c.name + " done" + (viewKind() === "today" ? "" : " on " + shortDay(viewDay())), () => store.markChoreDone(c.id, viewDay()));
   },
+  "chore-remove": (el) => {
+    const c = store.get().chores.find((x) => x.id === el.dataset.id);
+    if (c) removeWithUndo("Removed " + c.name + " done" + (viewKind() === "today" ? "" : " on " + shortDay(viewDay())), () => store.unmarkChoreDone(c.id, viewDay()));
+  },
+  "training-remove": (el) => {
+    const t = store.get().training.find((x) => x.id === el.dataset.id);
+    if (!t) return render();
+    const what = t.type === "gym" ? "gym (" + groupList(t.groups) + ")" : t.type === "sport" ? t.name : t.type;
+    removeWithUndo("Removed " + what + (viewKind() === "today" ? "" : " on " + shortDay(t.date)), () => store.deleteTraining(t.id));
+  },
+
+  // reminders on the day card: Done / Not done / delete for the day being shown
+  "day-rem-done": (el) => {
+    const r = store.get().reminders.find((x) => x.id === el.dataset.id);
+    if (r) act("Done: " + r.name, () => store.setReminderDone(r.id, viewDay(), true));
+  },
+  "day-rem-undone": (el) => {
+    const r = store.get().reminders.find((x) => x.id === el.dataset.id);
+    if (r) removeWithUndo("Not done: " + r.name, () => store.setReminderDone(r.id, viewDay(), false));
+  },
+  "day-rem-delete": (el) => {
+    const r = store.get().reminders.find((x) => x.id === el.dataset.id);
+    if (r) removeWithUndo("Deleted reminder: " + r.name, () => store.removeReminder(r.id));
+  },
+
+  // day picker + calendar
+  "day-prev": () => goDay(L.addDays(viewDay(), -1)),
+  "day-next": () => goDay(L.addDays(viewDay(), 1)),
+  "day-today": () => goDay(null),
+  "open-calendar": () => { ui.calMonth = CAL.monthOf(viewDay()); location.hash = "calendar"; },
+  "cal-prev": () => { ui.calMonth = CAL.shiftMonth(ui.calMonth, -1); render(); },
+  "cal-next": () => { ui.calMonth = CAL.shiftMonth(ui.calMonth, 1); render(); },
+  "cal-pick": (el) => goDay(el.dataset.date),
 };
 
 // =====================================================================

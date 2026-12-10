@@ -55,20 +55,31 @@ const remDoneBtn = (r, day) => PlannerData.reminderState(r, day) === "done"
   : h("button", { type: "button", class: "done-btn", "data-action": "rem-done", "data-id": r.id, "aria-label": "Mark " + r.name + " done" }, "Done");
 
 // ---------- Today card ----------
-// Shows reminders for today: running multi-day ones and carried-over ones too, until marked done. Hidden when none.
-function renderRemindersCard(data, day) {
+// Shows the reminders for the day on screen (today, or a day picked in the calendar): open and
+// carried-over ones, then the ones marked done (dimmed, with Undo). Each can be deleted.
+// Hidden when there are none. Its buttons save to the day shown (see app.js).
+function renderRemindersCard(data, day, kind) {
   const card = document.getElementById("card-reminders");
-  const list = PlannerData.reminderGroups(data.reminders, day).today;
+  const g = PlannerData.reminderGroups(data.reminders, day);
+  const list = g.today.concat(g.done);
   card.hidden = list.length === 0;
   if (!list.length) { card.replaceChildren(); return; }
+  const btns = (r) => {
+    const done = PlannerData.reminderState(r, day) === "done";
+    return h("div", { class: "rem-btns" },
+      done ? h("button", { type: "button", class: "link", "data-action": "day-rem-undone", "data-id": r.id, "aria-label": "Undo done for " + r.name }, "Undo")
+        : kind === "future" ? null
+        : h("button", { type: "button", class: "done-btn", "data-action": "day-rem-done", "data-id": r.id, "aria-label": "Mark " + r.name + " done" }, "Done"),
+      h("button", { type: "button", class: "link danger-link", "data-action": "day-rem-delete", "data-id": r.id, "aria-label": "Delete " + r.name }, "Delete"));
+  };
   fill("card-reminders",
     h("div", { class: "card-head" },
       h("h2", {}, "Reminders"),
       h("button", { type: "button", class: "link", "data-action": "open-reminders" }, "All ›")),
-    list.map((r) => h("div", { class: "item" },
+    list.map((r) => h("div", { class: "item" + (PlannerData.reminderState(r, day) === "done" ? " rem-done" : "") },
       h("div", { class: "rem-row" },
         h("div", { class: "item-title" }, r.name),
-        remDoneBtn(r, day)),
+        btns(r)),
       remMeta([remCarriedNote(r, day), r.time, r.location, isWeeklyRem(r) ? remEvery(r) : (r.endDate ? "until " + remDay(r.endDate) : null)]),
       r.description ? h("p", { class: "small tight rem-desc" }, r.description) : null)));
 }
