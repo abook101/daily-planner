@@ -167,21 +167,32 @@ function renderReminders() {
   });
   ui.justSaved = null;
 
-  const section = (title, list, empty) => h("section", { class: "card" },
-    h("h2", {}, title),
-    list.length ? list.map((r) => reminderItem(r, day)) : h("p", { class: "muted small tight" }, empty));
+  // Foldable groups, same look as Settings. Today and Upcoming start open;
+  // the rest start folded. Choices stick while the screen redraws.
+  const fold = (name, title, count, body, openByDefault) => {
+    const key = "rem-sec-" + name;
+    const isOpen = ui.open[key] === undefined ? !!openByDefault : ui.open[key];
+    const d = h("details", { class: "fold", open: isOpen },
+      h("summary", {},
+        h("h2", {}, title),
+        count ? h("span", { class: "badge on" }, String(count)) : null,
+        h("span", { class: "chevron", "aria-hidden": "true" })),
+      h("div", { class: "fold-body" }, ...body));
+    d.addEventListener("toggle", () => { ui.open[key] = d.open; });
+    return h("section", { class: "card" }, d);
+  };
+  const items = (list, empty) => list.length
+    ? list.map((r) => reminderItem(r, day))
+    : [h("p", { class: "muted small tight" }, empty)];
 
   fill("reminders-main",
-    h("section", { class: "card" },
-      h("h2", {}, "New reminder"),
-      reminderForm("new-rem", null,
-        h("button", { type: "button", class: "wide", "data-action": "rem-add" }, "Add reminder"))),
-    g.today.length ? section("Today", g.today, "") : null,
-    g.done.length ? section("Done today", g.done, "") : null,
-    g.weekly.length ? section("Every week", g.weekly, "") : null,
-    section("Upcoming", g.upcoming, "Nothing coming up."),
-    g.past.length ? h("section", { class: "card" },
-      details("rem-past", "Past (" + g.past.length + ")", g.past.map((r) => reminderItem(r, day)))) : null);
+    fold("new", "New reminder", 0, [reminderForm("new-rem", null,
+      h("button", { type: "button", class: "wide", "data-action": "rem-add" }, "Add reminder"))], false),
+    fold("today", "Today", g.today.length, items(g.today, "Nothing for today."), true),
+    g.done.length ? fold("done", "Done today", g.done.length, items(g.done, ""), false) : null,
+    fold("upcoming", "Upcoming", g.upcoming.length, items(g.upcoming, "Nothing coming up."), true),
+    g.weekly.length ? fold("weekly", "Every week", g.weekly.length, items(g.weekly, ""), false) : null,
+    g.past.length ? fold("past", "Past", g.past.length, items(g.past, ""), false) : null);
 
   for (const [id, v] of Object.entries(keep)) {
     const el = document.getElementById(id);
