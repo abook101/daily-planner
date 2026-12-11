@@ -83,7 +83,7 @@ const notifyActions = {
     const c = NF.getConfig(LS);
     if (!c) return;
     try {
-      await window.navigator.clipboard.writeText(NF.widgetScript(c));
+      await window.navigator.clipboard.writeText(NF.widgetScript(c, PlannerData.settingsOf(store.get()).dayStart));
       formMsg("push", "Copied. Open Scriptable, tap +, paste, and name it \"Planner\". Then add a Scriptable widget on your home screen and pick that script (steps in push/README.md).", false);
     } catch (err) {
       formMsg("push", "Couldn't copy automatically. Tap \"Copy widget script\" again while the app is open in front.", true);

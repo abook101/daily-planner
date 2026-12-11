@@ -46,6 +46,13 @@
     return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
   }
 
+  // The planner day a moment belongs to. Before `dayStart` ("HH:MM", default 05:00)
+  // it is still the previous day, so a late night doesn't start tomorrow early.
+  function dayOf(date, dayStart) {
+    const m = /^(\d{2}):(\d{2})$/.exec(dayStart || DEFAULT_SETTINGS.dayStart) || /^(\d{2}):(\d{2})$/.exec(DEFAULT_SETTINGS.dayStart);
+    return toDateStr(new Date(date.getTime() - (Number(m[1]) * 60 + Number(m[2])) * 60000));
+  }
+
   function isDateStr(s) {
     if (typeof s !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
     const [y, m, d] = s.split("-").map(Number);
@@ -78,6 +85,7 @@
     gymMin: 3, gymMax: 4,       // gym sessions per week (Mon–Sun)
     push: 2, pull: 2, legs: 1,  // sessions per muscle group per week
     runs: 2,                    // runs per week (football and other sports count too)
+    dayStart: "05:00",          // the day changes at this time: before it still counts as the previous day
   };
   const NAME_MAX = 60;
 
@@ -361,6 +369,7 @@
     whole("pull", 0, 7, "Pull sessions per week");
     whole("legs", 0, 7, "Legs sessions per week");
     whole("runs", 0, 14, "Runs per week");
+    if (s.dayStart !== undefined && (typeof s.dayStart !== "string" || !/^(0\d|1[01]):[0-5]\d$/.test(s.dayStart))) e.push("Day starts at must be a time between 00:00 and 11:59");
     if (e.length) return e;
     if (s.gymMax < s.gymMin) e.push("Gym sessions per week: max (" + s.gymMax + ") can't be less than min (" + s.gymMin + ")");
     for (const g of GROUPS) {
@@ -468,7 +477,7 @@
 
   function createStore(storage, options) {
     const opts = options || {};
-    const today = () => toDateStr(opts.now ? opts.now() : new Date());
+    const today = () => dayOf(opts.now ? opts.now() : new Date(), data && data.settings ? data.settings.dayStart : undefined);
     let data = null;
     const warnings = []; // things the app may want to show (e.g. "recovered from backup")
 
@@ -1020,7 +1029,7 @@
     SCHEMA_VERSION, SPORT_HARD_FROM_ZONE, sportIntensity, STUDY_BLOCK_MIN, GROUPS, DEFAULT_SETTINGS, NAME_MAX,
     REMINDER_NAME_MAX, REMINDER_DESC_MAX, REMINDER_PLACE_MAX,
     createStore, defaultData, validateData, validateReminder, validateHolidays, holidayOn, currentHoliday, holidayDaysBetween, reminderGroups, reminderState, reminderOccursOn, reminderCarriedFrom, nextOccurrence, prevOccurrence, WEEKDAYS, validateSettings, validateMetric, settingsOf, migrate, MIGRATIONS,
-    isDateStr, toDateStr, downloadBackup, importBackupFile,
+    isDateStr, toDateStr, dayOf, downloadBackup, importBackupFile,
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = api;

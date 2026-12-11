@@ -147,12 +147,21 @@ function renderSettings() {
       h("button", { type: "button", class: "wide", "data-action": "set-study-save" }, "Save study block"),
       msgLine("study"));
 
+  cards.day = h("section", { class: "card" },
+      h("h2", {}, "Day"),
+      h("div", { class: "field-row" },
+        sField("Day starts at", sInput("day__start", st.dayStart, { type: "time" }))),
+      h("p", { class: "muted small tight" }, "Before this time the app still counts as the previous day, so a late night doesn't start tomorrow early. Default 05:00."),
+      h("button", { type: "button", class: "wide", "data-action": "set-day-save" }, "Save"),
+      msgLine("day"));
+
   const holiday = PlannerData.currentHoliday(data.holidays, today());
   fill("settings-main",
     foldCard("subjects", cards.subjects),
     foldCard("study", cards.study),
     foldCard("chores", cards.chores),
     foldCard("training", cards.training),
+    foldCard("day", cards.day),
     foldCard("holiday", holidayCard(data), holiday ? (holiday.start > today() ? "Planned" : "On") : null),
     foldCard("notify", notifyCard(), NF.getConfig(LS) ? "On" : null),
     foldCard("sync", syncCard(), SY.getConfig(LS) ? "On" : null));
@@ -355,6 +364,9 @@ const settingsActions = {
   // Also the button on Today's holiday banner.
   "holiday-end": () => {
     saveSetting("hol", "Holiday mode off", () => store.endHoliday());
+  },
+  "set-day-save": () => {
+    saveSetting("day", "Saved day start", () => store.setSettings({ dayStart: val("day__start") }));
   },
   "set-study-save": () => {
     saveSetting("study", "Saved study block length", () => store.setSettings({ studyBlockMin: intVal("study__blockMin") }));
