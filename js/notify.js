@@ -129,7 +129,7 @@
   function buildEvents(data, opts) {
     const nowMs = opts.nowMs, config = opts.config, timer = opts.timer || null;
     const lowEnergy = opts.lowEnergy || (() => false);
-    const today = P.toDateStr(new Date(nowMs));
+    const today = P.dayOf(new Date(nowMs), P.settingsOf(data).dayStart);
     const events = [];
     const keep = (at) => at >= nowMs - LATE_MS;
     const lastDay = addDays(today, WINDOW_DAYS - 1);
@@ -349,7 +349,7 @@
   // ---------- the Scriptable widget ----------
   // The text the "Copy widget script" button puts on the clipboard, with this phone's
   // address and key filled in. Scriptable (free app) runs it as a widget.
-  function widgetScript(config) {
+  function widgetScript(config, dayStart) {
     return [
       "// Daily Planner widget (Scriptable). Shows your next event with a live countdown.",
       "const URL_ = " + JSON.stringify(config.url) + ";",
@@ -391,7 +391,8 @@
       "  if (then) small('Then ' + hm(then.at) + ' · ' + then.title, '#6b7280');",
       "}",
       "const pad = (n) => String(n).padStart(2, '0');",
-      "const d0 = new Date();",
+      "const dsParts = " + JSON.stringify(/^\d{2}:\d{2}$/.test(dayStart || "") ? dayStart : "05:00") + ".split(':');",
+      "const d0 = new Date(Date.now() - (Number(dsParts[0]) * 60 + Number(dsParts[1])) * 60000);",
       "const localDay = d0.getFullYear() + '-' + pad(d0.getMonth() + 1) + '-' + pad(d0.getDate());",
       "const todayItems = j && j.today && j.today.day === localDay ? j.today.items || [] : [];",
       "if (todayItems.length) {",

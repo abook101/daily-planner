@@ -44,9 +44,27 @@
   }
 
   // =================== defaults ===================
+  test("day starts at 05:00: before that it is still the previous day, and it can be changed", () => {
+    const at = (h, m) => new Date(2026, 10, 25, h, m);
+    eq(P.dayOf(at(4, 59)), "2026-11-24");
+    eq(P.dayOf(at(5, 0)), "2026-11-25");
+    eq(P.dayOf(at(0, 30), "00:00"), "2026-11-25");
+    let t = at(2, 0);
+    const store = P.createStore(fakeStorage(), { now: () => t });
+    eq(store.addGym({ groups: ["push"] }).date, "2026-11-24");
+    store.setSettings({ dayStart: "03:30" });
+    t = at(3, 29);
+    eq(store.addGym({ groups: ["pull"] }).date, "2026-11-24");
+    t = at(3, 30);
+    eq(store.addGym({ groups: ["legs"] }).date, "2026-11-25");
+    let refused = false;
+    try { store.setSettings({ dayStart: "13:00" }); } catch (e) { refused = true; }
+    eq(refused, true);
+  });
+
   test("new data has the default settings (45 min, gym 3–4, 2/2/1, 2 runs)", () => {
     const s = newStore().getSettings();
-    eq(s, { studyBlockMin: 45, gymMin: 3, gymMax: 4, push: 2, pull: 2, legs: 1, runs: 2 });
+    eq(s, { studyBlockMin: 45, gymMin: 3, gymMax: 4, push: 2, pull: 2, legs: 1, runs: 2, dayStart: "05:00" });
   });
 
   test("data saved before step 5 (no settings) still loads and uses the defaults", () => {
@@ -156,7 +174,7 @@
   test("settings: valid changes are saved", () => {
     const store = newStore();
     store.setSettings({ gymMin: 2, gymMax: 3, push: 1, pull: 1, legs: 1, runs: 3, studyBlockMin: 50 });
-    eq(store.getSettings(), { studyBlockMin: 50, gymMin: 2, gymMax: 3, push: 1, pull: 1, legs: 1, runs: 3 });
+    eq(store.getSettings(), { studyBlockMin: 50, gymMin: 2, gymMax: 3, push: 1, pull: 1, legs: 1, runs: 3, dayStart: "05:00" });
   });
 
   test("settings: invalid values are refused with a readable reason, nothing changes", () => {

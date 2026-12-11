@@ -23,7 +23,7 @@ const NF = PlannerNotify;
 const CAL = PlannerCalendar;
 const LS = window.localStorage;
 // Shown at the bottom of Today. Must match CACHE_VERSION in sw.js (a test checks it).
-const APP_VERSION = "30";
+const APP_VERSION = "31";
 
 // Things that only matter while the screen is open (which panel is open, etc.).
 const ui = {
@@ -42,7 +42,8 @@ const ui = {
   calMonth: null,        // Calendar screen: the month shown ("YYYY-MM")
 };
 
-const today = () => PlannerData.toDateStr(new Date());
+// The day changes at "Day starts at" (default 05:00), not at midnight.
+const today = () => PlannerData.dayOf(new Date(), PlannerData.settingsOf(store.get()).dayStart);
 // The day the Today screen is showing: today, or a day picked in the calendar.
 // Every log button saves to THIS day, so an earlier day can be fixed afterwards.
 const viewDay = () => (ui.viewDate && ui.viewDate !== today() ? ui.viewDate : today());
