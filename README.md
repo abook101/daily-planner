@@ -99,8 +99,9 @@ plus the most overdue other chore, plus a second one only if it is overdue too.
 1. Already logged training today → done.
 2. Low energy mode → rest or easy walk.
 3. An exam within 2 days → rest or a light walk.
-4. Whoop recovery: red (under 34 %) → rest; yellow (34–66 %) → easy zone-2 run;
-   green (67 %+) → gym. HRV 15 %+ below its 7-day average → rest. Resting HR 5+ bpm
+4. Whoop recovery: red (under 34 %) → rest; yellow (34–66 %) → a lighter Push or Pull session if one is still owed
+   (never Legs), otherwise an easy zone-2 run; green (67 %+) → gym, or once the gym
+   target is met a hard interval run (easy run if football/a hard sport was yesterday). HRV 15 %+ below its 7-day average → rest. Resting HR 5+ bpm
    above its 7-day average → one colour worse. (Averages need 3+ days of data.)
 5. Gym picks the muscle group furthest behind this week's targets
    (Push 2, Pull 2, Legs 1, at least 3 sets each; max 4 gym sessions, week = Mon–Sun).

@@ -241,11 +241,47 @@
     has(t.reason, "Recovery 25% (red)");
   });
 
-  test("yellow recovery → easy zone-2 run", () => {
+  test("yellow recovery, Push and Pull owed → one lighter session, never Legs or combined", () => {
     const d = make((d) => { baseline(d); d.metrics[TODAY] = metric(50, 58, 55); });
+    const t = L.suggestTraining(d, TODAY);
+    eq(t.type, "gym");
+    eq(t.focus, ["push"], "tie → Push first (never trained, order)");
+    has(t.detail, "lighter session");
+    has(t.reason, "Medium recovery");
+    // Push done twice → Pull is the one owed
+    d.training.push(gym("2026-11-23", ["push"]), gym("2026-11-24", ["push"]));
+    eq(L.suggestTraining(d, TODAY).focus, ["pull"]);
+  });
+
+  test("yellow recovery, Push + Pull done (only Legs owed) → easy zone-2 run", () => {
+    const d = make((d) => {
+      baseline(d); d.metrics[TODAY] = metric(50, 58, 55);
+      d.training.push(gym("2026-11-23", ["push", "pull"]), gym("2026-11-24", ["push", "pull"]));
+    });
     const t = L.suggestTraining(d, TODAY);
     eq(t.type, "run");
     eq(t.label, "Easy zone-2 run");
+  });
+
+  test("yellow recovery, 4 gym sessions already → easy run", () => {
+    const d = make((d) => {
+      baseline(d); d.metrics[TODAY] = metric(50, 58, 55);
+      d.training.push(gym("2026-11-23", ["legs"]), gym("2026-11-24", ["legs"]), gym("2026-11-24", ["legs"]), gym("2026-11-24", ["legs"]));
+    });
+    eq(L.suggestTraining(d, TODAY).type, "run");
+  });
+
+  test("green, gym target met, cardio owed → hard run; after football yesterday → easy run", () => {
+    const d = make((d) => {
+      d.metrics["2026-11-27"] = metric(85, null, null);
+      d.training.push(gym("2026-11-23", ["push", "pull"]), gym("2026-11-24", ["legs"]), gym("2026-11-25", ["push", "pull"]));
+    });
+    const t = L.suggestTraining(d, "2026-11-27");
+    eq([t.type, t.label], ["run", "Hard run (intervals)"]);
+    d.training.push(football("2026-11-26"));
+    const t2 = L.suggestTraining(d, "2026-11-27");
+    eq(t2.label, "Run");
+    has(t2.reason, "yesterday was already hard");
   });
 
   test("green but HRV 20% below 7-day average → rest", () => {
@@ -255,11 +291,11 @@
     has(t.reason, "HRV 48 ms is 20% below your 7-day average (60 ms)");
   });
 
-  test("green but resting HR 6 bpm high → downgraded to yellow → run", () => {
+  test("green but resting HR 6 bpm high → downgraded to yellow → lighter gym session", () => {
     const d = make((d) => { baseline(d); d.metrics[TODAY] = metric(80, 60, 61); });
     const t = L.suggestTraining(d, TODAY);
     eq(t.recovery.zone, "yellow");
-    eq(t.type, "run");
+    eq(t.type, "gym");
     has(t.reason, "green → yellow");
   });
 
