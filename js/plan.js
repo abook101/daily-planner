@@ -417,6 +417,40 @@
     reason,
   });
 
+  const hardRun = (reason) => ({
+    type: "run", key: "training:run", focus: [],
+    label: "Hard run (intervals)",
+    detail: "10 min warm-up, 5 × 3 min hard with 2 min easy jog between, 5–10 min cool-down.",
+    reason,
+  });
+
+  // Yellow day: a lighter Push or Pull session if one is still owed this week
+  // (never Legs, never both combined); otherwise an easy run.
+  function yellowDay(wp, lead) {
+    const owed = ["push", "pull"].filter((g) => wp.deficits[g] > 0);
+    if (owed.length && !wp.gymMaxed) {
+      const g = owed.sort((a, b) =>
+        wp.deficits[b] - wp.deficits[a] ||
+        (wp.lastTrained[a] || "").localeCompare(wp.lastTrained[b] || "") ||
+        GROUPS.indexOf(a) - GROUPS.indexOf(b))[0];
+      return {
+        type: "gym", key: "training:gym", focus: [g],
+        label: "Gym: " + focusLabel([g]),
+        detail: "Yellow recovery: lighter session, " + MIN_SETS + " sets, stop 2–3 reps before failure.",
+        reason: lead + " Medium recovery, and " + GROUP_NAME[g] + " is still owed this week, so a lighter " +
+          GROUP_NAME[g] + " session. " + weekSummary(wp),
+      };
+    }
+    return easyRun(lead + " Medium recovery: easy cardio, no heavy lifting.");
+  }
+
+  // Football or a hard sport yesterday → no hard run today.
+  function hardYesterday(training, today) {
+    const y = addDays(today, -1);
+    return training.some((t) => t.date === y &&
+      (t.type === "football" || (t.type === "sport" && P.sportIntensity(t.hrZone) === "hard")));
+  }
+
   const rest = (reason, label) => ({
     type: "rest", key: "training:rest", focus: [],
     label: label || "Rest or easy walk",
@@ -426,9 +460,13 @@
 
   // When the body says "go": gym if the weekly gym target isn't met yet,
   // otherwise a run.
-  function goodDay(wp, lead) {
+  // On green days (hard = true) the run is a hard interval run, unless
+  // yesterday was already hard (football or a hard sport).
+  function goodDay(wp, lead, hard) {
     if (!wp.gymMet && !wp.gymMaxed) return gymSuggestion(wp, lead);
     const why = wp.gymMaxed ? "Already " + wp.targets.gymMax + " gym sessions this week (the max)" : "Weekly gym target met";
+    if (!wp.cardioMet && hard === true) return hardRun(lead + " " + why + ", so a hard run instead. " + weekSummary(wp));
+    if (!wp.cardioMet && hard === "rested") return easyRun(lead + " " + why + ", so a run instead; easy, because yesterday was already hard. " + weekSummary(wp), "Run");
     if (!wp.cardioMet) return easyRun(lead + " " + why + ", so a run instead. " + weekSummary(wp), "Run");
     return easyRun(lead + " " + why + " and cardio done too: an extra easy run if you feel like it, or rest. " + weekSummary(wp), "Optional easy run");
   }
@@ -454,9 +492,9 @@
     } else if (rec.zone === "red") {
       s = rest(lead + " Body needs recovery today.");
     } else if (rec.zone === "yellow") {
-      s = easyRun(lead + " Medium recovery: easy cardio, no heavy lifting.");
+      s = yellowDay(wp, lead);
     } else if (rec.zone === "green") {
-      s = goodDay(wp, lead);
+      s = goodDay(wp, lead, hardYesterday(data.training, today) ? "rested" : true);
     } else {
       // No usable Whoop data: decide by the week's progress alone.
       const noData = rec.reasons.join("; ") + ", so going by your week.";
