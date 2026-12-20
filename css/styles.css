@@ -74,7 +74,7 @@ button.link { background: none; color: var(--blue); padding: 6px 4px; min-height
 .switch input:checked + .switch-track::after { left: 23px; }
 .switch input:focus-visible + .switch-track { outline: 2px solid var(--blue); }
 
-.exam-strip { display: flex; gap: 8px; overflow-x: auto; margin: 12px -16px 0; padding: 0 16px 4px; scrollbar-width: none; }
+.exam-strip { display: flex; gap: 8px; overflow-x: auto; margin: 12px -16px 0; padding: 0 16px 4px; scrollbar-width: none; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; touch-action: pan-x pan-y; }
 .exam-strip::-webkit-scrollbar { display: none; }
 .exam { flex: 0 0 auto; min-width: 84px; background: var(--card); border-radius: 12px; padding: 8px 10px; display: flex; flex-direction: column; border-left: 3px solid var(--line); }
 .exam.soon { border-left-color: var(--yellow); }
