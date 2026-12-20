@@ -186,8 +186,15 @@
     maths1: "Maths 1", mechdesign: "Mech. Design", electrical: "Electrical",
     statics: "Statics", energy: "Energy Sys.", programming: "Programming",
   };
+  const DEFAULT_NAMES = {
+    maths1: "Maths for Engineering 1", mechdesign: "Basics of Mechanical Design",
+    electrical: "Basics of Electrical Engineering", statics: "Statics",
+    energy: "Energy Systems & Energy Economics", programming: "Programming for Renewable Energy",
+  };
   function shortName(subjectId, name) {
-    if (SHORT[subjectId]) return SHORT[subjectId];
+    // The short label only applies while the subject still has its original name;
+    // a renamed subject shows what Jad typed in Settings.
+    if (SHORT[subjectId] && (name === DEFAULT_NAMES[subjectId] || name === undefined)) return SHORT[subjectId];
     return name.length > 14 ? name.slice(0, 13) + "…" : name;
   }
 

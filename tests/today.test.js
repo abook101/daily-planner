@@ -172,6 +172,7 @@
   // =================== small text helpers ===================
   test("short subject names and readable errors", () => {
     eq(T.shortName("maths1", "Maths for Engineering 1"), "Maths 1");
+    eq(T.shortName("maths1", "Calculus"), "Calculus");
     eq(T.shortName("x", "A very long subject name"), "A very long s…");
     eq(T.friendlyError(new Error("Not saved: metrics[2026-11-25]: recovery must be 0–100")), "Not saved: recovery must be 0–100");
   });
